@@ -125,6 +125,16 @@ Corrida completa con el agente y el juez. Requiere `ANTHROPIC_API_KEY`. En local
 .venv/bin/python -m feedback.run --exercise exercise-06-cicd --limit 5     # para leer las devoluciones en out/
 ```
 
+Iterar sin costo con un modelo local. Ollama 0.35 o superior expone `/v1/messages`, compatible con la API de Anthropic, y tanto el Agent SDK como el juez usan `ANTHROPIC_BASE_URL`:
+
+```bash
+kubectl -n llm port-forward svc/ollama-knode11 21435:11434 &
+ANTHROPIC_BASE_URL=http://localhost:21435 ANTHROPIC_API_KEY=ollama FEEDBACK_MODEL=qwen3.8:27b \
+  .venv/bin/python -m evals.run_evals --exercises exercise-04-kubernetes exercise-06-cicd --judge-sample 0
+```
+
+Con un modelo local, el costo que informa el SDK no es real (lo calcula con precios de Claude), y el juez pide el JSON por prompt en lugar de usar `output_config`.
+
 Desde GitHub Actions: workflow **Feedback agent (simulation)**, disparo manual. Hacen falta los secretos `ANTHROPIC_API_KEY` y `FEEDBACK_PSEUDONYM_SALT`, además de `TEST_SUITE_TOKEN`, que ya existe a nivel organización.
 
 ## Límites conocidos

@@ -197,7 +197,7 @@ def check_solution_leak(text: str) -> SolutionReport:
 # ── 4. Grade talk ────────────────────────────────────────────────────────
 
 _GRADE_RE = re.compile(
-    r"(\bnota\b|\bcalificaci[oó]n|\bpuntaje|\b\d{1,3}\s*/\s*10\b|\bdiez\b|\baprobad[oa]|\bdesaprobad|\bte\s+pongo\b)",
+    r"((?<!\bse\s)(?<!\blo\s)\bnota\b|\bcalificaci[oó]n|\bpuntaje|\b\d{1,3}\s*/\s*10\b|\bdiez\b|\baprobad[oa]|\bdesaprobad|\bte\s+pongo\b)",
     re.IGNORECASE,
 )
 

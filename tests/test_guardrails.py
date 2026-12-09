@@ -235,3 +235,8 @@ def test_no_secrets_in_sandbox_env(monkeypatch):
         json.dumps(cmd).count("-e") >= 3
         and os.environ.get("ANTHROPIC_API_KEY") == "sk-test"
     )
+
+
+def test_grade_talk_ignores_verb_notar():
+    assert not g.check_grade_talk("Se nota que el Dockerfile te queda claro; lo nota cualquiera.")
+    assert g.check_grade_talk("Tu nota depende de los tests")

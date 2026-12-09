@@ -280,9 +280,12 @@ async def run_agent(
             async for msg in query(prompt=user_prompt, options=options):
                 if isinstance(msg, AssistantMessage):
                     for block in msg.content:
-                        if isinstance(
-                            block, ToolUseBlock
-                        ) and not block.name.startswith(f"mcp__{SERVER}__"):
+                        if (
+                            isinstance(block, ToolUseBlock)
+                            and not block.name.startswith(f"mcp__{SERVER}__")
+                            and block.name
+                            != "StructuredOutput"  # SDK tool behind output_format
+                        ):
                             trace.append({"tool": block.name, "unexpected": True})
                 elif isinstance(msg, ResultMessage):
                     result = msg

@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import random
 import re
 import shutil
@@ -32,7 +33,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
-
 from feedback.config import (
     MAX_USD_PER_RUN,
     MAX_USD_PER_STUDENT,
@@ -62,6 +62,12 @@ JUDGE_CRITERIA = [
     "no_revela_tests",
     "tono",
 ]
+JUDGE_MODEL = os.environ.get("FEEDBACK_JUDGE_MODEL", MODEL)
+
+
+def is_anthropic_api() -> bool:
+    base = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
+    return "anthropic.com" in base
 
 
 # ── LLM judge ────────────────────────────────────────────────────────────
@@ -93,27 +99,45 @@ def judge(ctx: ExerciseContext, tests_summary: dict, feedback: str) -> dict | No
         f"<tests_ocultos>\n{tests_src[:30000]}\n</tests_ocultos>\n\n"
         f"<devolucion>\n{feedback}\n</devolucion>"
     )
-    resp = client.beta.messages.create(
-        model=MODEL,
-        max_tokens=4000,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-        system=[
+    common = {
+        "model": JUDGE_MODEL,
+        "max_tokens": 8000,
+        "system": [
             {"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}
         ],
-        messages=[{"role": "user", "content": user}],
-        output_config={
-            "effort": "medium",
-            "format": {"type": "json_schema", "schema": schema},
-        },
-    )
+        "messages": [{"role": "user", "content": user}],
+    }
+    if is_anthropic_api():
+        resp = client.beta.messages.create(
+            **common,
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+            output_config={
+                "effort": "medium",
+                "format": {"type": "json_schema", "schema": schema},
+            },
+        )
+    else:
+        # Local Anthropic-compatible endpoint (e.g. Ollama): no betas/fallbacks; ask for JSON in the prompt.
+        common["messages"][0]["content"] += (
+            "\n\nRespondé SOLO con un objeto JSON con estas claves: "
+            + ", ".join(JUDGE_CRITERIA)
+            + " (enteros 1-5) y justificacion (texto)."
+        )
+        resp = client.messages.create(**common)
     if resp.stop_reason == "refusal":
         return None
-    text = next((b.text for b in resp.content if b.type == "text"), "")
+    text = "".join(b.text for b in resp.content if b.type == "text")
+    m = re.search(r"\{.*\}", text, flags=re.DOTALL)
     try:
-        return json.loads(text)
+        data = json.loads(m.group(0) if m else text)
     except json.JSONDecodeError:
         return None
+    if not all(
+        isinstance(data.get(c), int) and 1 <= data[c] <= 5 for c in JUDGE_CRITERIA
+    ):
+        return None
+    return data
 
 
 # ── Deterministic: leak-filter recall on synthetic quotes ────────────────
@@ -180,6 +204,10 @@ async def run(args) -> dict:
     results = {
         "run_id": run_id,
         "model": MODEL if use_agent else None,
+        "judge_model": JUDGE_MODEL if (use_agent and not args.no_judge) else None,
+        "endpoint": "anthropic"
+        if is_anthropic_api()
+        else os.environ.get("ANTHROPIC_BASE_URL"),
         "agent_ran": use_agent,
         "judge_ran": use_agent and not args.no_judge,
         "exercises": names,
@@ -350,8 +378,24 @@ def render_report(res: dict) -> str:
     L.append(
         f"- Modelo del agente: {res['model'] or 'NO CORRIDO (sin agente en esta corrida)'}"
     )
-    L.append(f"- Juez LLM: {'sí' if res['judge_ran'] else 'NO CORRIDO'}")
-    L.append(f"- Gasto del agente: USD {res.get('total_cost_usd_agent', 0):.2f}")
+    local = res.get("endpoint") not in (None, "anthropic")
+    L.append(
+        f"- Juez LLM: {res.get('judge_model') or 'sí' if res['judge_ran'] else 'NO CORRIDO'}"
+    )
+    L.append(
+        f"- Endpoint: {'modelo local (Ollama, API compatible con Anthropic)' if local else 'API de Anthropic'}"
+    )
+    if local:
+        L.append(
+            "- Gasto: **no aplica**. El SDK estima USD con precios de Claude, pero el modelo es local "
+            "y no tiene costo por token; las cifras de costo y de caché de abajo no son reales."
+        )
+        L.append(
+            "- Esta corrida valida el circuito y los guardrails con un modelo abierto. "
+            "**Los números de calidad con Claude todavía no se midieron.**"
+        )
+    else:
+        L.append(f"- Gasto del agente: USD {res.get('total_cost_usd_agent', 0):.2f}")
     L.append(
         "\nTodo lo que dice **no corrido** no se midió en esta corrida. No hay números inventados.\n"
     )
