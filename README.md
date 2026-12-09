@@ -24,3 +24,10 @@ gh workflow run grade.yml -R unlu-sd2026/grader
 - `TEST_SUITE_TOKEN` — PAT with read access to `test-suite`
 - `GOOGLE_CREDENTIALS` — Google Sheets service account JSON
 - `SHEET_ID` — Google Sheet ID
+
+## Feedback agent (prototype, simulation mode)
+
+A separate workflow (`feedback.yml`, manual trigger only) runs a Claude Agent SDK agent on failing submissions and drafts formative feedback in Spanish: what is failing and where to look, without the solution. It never sets grades (pytest still does) and, in this phase, never posts to student repos.
+
+- Architecture, guardrails (prompt injection, hidden-test leak filter, cost caps, sandbox, teacher review) and how to reproduce: [docs/feedback-agent.md](docs/feedback-agent.md)
+- Latest eval numbers: [evals/REPORT.md](evals/REPORT.md)

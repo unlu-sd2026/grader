@@ -1,0 +1,7 @@
+# Dependencies for the feedback agent (feedback/) and its evals (evals/).
+# The grading workflow keeps using requirements.txt; this file is separate on purpose.
+claude-agent-sdk>=0.2.190
+anthropic>=1.0
+requests>=2.31
+pyyaml>=6.0
+pytest>=8.0
