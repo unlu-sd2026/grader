@@ -1,0 +1,103 @@
+name: Feedback agent (simulation)
+
+# Separate from grade.yml on purpose: the grading workflow is untouched.
+# Manual trigger only. Never posts to student repos: no --publish, no FEEDBACK_ALLOW_PUBLISH,
+# and the job token is read-only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      exercise:
+        description: "Exercise (empty = all)"
+        required: false
+        default: ""
+      mode:
+        description: "run = agent over the forks; evals = full eval suite"
+        required: false
+        default: "evals"
+      limit:
+        description: "Max forks per exercise (0 = all)"
+        required: false
+        default: "0"
+      sandbox:
+        description: "compose (Docker-in-Docker per submission) or static (no network)"
+        required: false
+        default: "compose"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feedback-agent
+  cancel-in-progress: false
+
+jobs:
+  feedback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install -r requirements-feedback.txt
+
+      - name: Unit tests (guardrails)
+        run: pytest -q
+
+      # The test-suite token is used in this step only and is not exported to later steps,
+      # so neither the agent process nor the sandboxed student code can see it.
+      - name: Clone hidden test suite
+        env:
+          TEST_SUITE_TOKEN: ${{ secrets.TEST_SUITE_TOKEN }}
+        run: |
+          git clone --depth 1 \
+            "https://x-access-token:${TEST_SUITE_TOKEN}@github.com/unlu-sd2026/test-suite.git" \
+            /tmp/test-suite
+          rm -rf /tmp/test-suite/.git
+
+      - name: Build sandbox image
+        run: docker build -t grader-feedback-sandbox:latest feedback/sandbox
+
+      - name: Run (simulation)
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FEEDBACK_PSEUDONYM_SALT: ${{ secrets.FEEDBACK_PSEUDONYM_SALT }}
+          GH_TOKEN: ${{ github.token }}
+          TEST_SUITE_DIR: /tmp/test-suite
+          EXERCISE: ${{ inputs.exercise }}
+          MODE: ${{ inputs.mode }}
+          LIMIT: ${{ inputs.limit }}
+          SANDBOX: ${{ inputs.sandbox }}
+        run: |
+          EX_ARGS=()
+          AGENT_ARGS=()
+          # The runner cannot reach the course cluster's model; without an API key the run
+          # covers the deterministic layers only (sandbox, scanners, triage inputs).
+          if [ -z "$ANTHROPIC_API_KEY" ]; then AGENT_ARGS=(--no-agent); fi
+          if [ "$MODE" = "run" ]; then
+            if [ -n "$EXERCISE" ]; then EX_ARGS=(--exercise "$EXERCISE"); fi
+            python -m feedback.run "${EX_ARGS[@]}" "${AGENT_ARGS[@]}" --limit "$LIMIT" --sandbox "$SANDBOX"
+          else
+            if [ -n "$EXERCISE" ]; then EX_ARGS=(--exercises "$EXERCISE"); fi
+            python -m evals.run_evals "${EX_ARGS[@]}" "${AGENT_ARGS[@]}" --limit "$LIMIT" \
+              --sandbox "$SANDBOX" --agent-per-exercise 4
+          fi
+
+      # Artifacts of a public repo can be downloaded by any signed-in GitHub user. Feedback texts,
+      # teacher notes (which may discuss the hidden tests) and the pseudonym -> handle mapping stay
+      # on the runner and are discarded. Only the aggregate, pseudonymized report is uploaded.
+      # To read the actual feedback, run the same command locally (see docs/feedback-agent.md).
+      - name: Upload eval report (aggregates only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: feedback-eval-report
+          path: |
+            evals/REPORT.md
+            evals/results/
+          if-no-files-found: ignore
+          retention-days: 14
