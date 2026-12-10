@@ -8,6 +8,12 @@ Modelo: por defecto, **`qwen3.8:27b` servido por Ollama en el cluster del curso*
 
 ## Arquitectura
 
+![Arquitectura](architecture.svg)
+
+PNG en alta resolución para presentaciones: [architecture.png](architecture.png).
+
+<details><summary>Versión en texto</summary>
+
 ```
 exercises.yml ──► forks 2026 (GitHub API, solo lectura) ──► clon superficial, sin .git
                                                               │
@@ -30,6 +36,8 @@ exercises.yml ──► forks 2026 (GitHub API, solo lectura) ──► clon sup
                                 triage ──► would_publish/  o  review/ (docente)
 ```
 
+</details>
+
 | Módulo | Qué hace |
 |---|---|
 | `feedback/sources.py` | Lista los forks y clona plantillas y entregas. Solo GET y `git clone` anónimo. |
@@ -46,12 +54,30 @@ exercises.yml ──► forks 2026 (GitHub API, solo lectura) ──► clon sup
 
 ### El agente
 
-- `tools=[]`: el agente no tiene ninguna herramienta incorporada de Claude Code (ni Bash, ni Read, ni Write, ni web, ni subagentes).
-- Tiene tres herramientas propias, que corren en el mismo proceso: `list_files` y `read_file` (entrega o plantilla, con protección contra path traversal y symlinks, y límite de tamaño) y `run_tests` (vuelve a correr pytest en el sandbox con un filtro `-k`).
-- `permission_mode="dontAsk"`, `strict_mcp_config=True` y `setting_sources=[]`: se rechaza cualquier herramienta no aprobada de antemano, y no se cargan configuraciones ni `CLAUDE.md` del entorno.
+**Ciclo:** investigar → formular una hipótesis → verificarla con una herramienta → escribir → autocrítica.
+
+Herramientas (todas propias, en el mismo proceso, nada más):
+
+| Herramienta | Para qué | Disponible |
+|---|---|---|
+| `list_files`, `read_file` | Leer la entrega y la plantilla (con protección contra path traversal y symlinks) | siempre |
+| `run_tests` | Volver a correr los tests ocultos con un filtro `-k`, para confirmar una hipótesis puntual | siempre |
+| `stack_status` | Estado y health de los servicios del compose del alumno | ejercicios con stack |
+| `service_logs` | Logs de un servicio: por qué se cae un contenedor, qué recibe | ejercicios con stack |
+| `http_probe` | Request HTTP al stack desde su red privada: ¿el endpoint existe, qué responde? | ejercicios con stack |
+
+El stack del alumno queda levantado en su sandbox durante toda la investigación. Todo lo que devuelven estas herramientas viene de código del alumno y llega etiquetado como dato no confiable.
+
+**Verificación con evidencia.** La salida estructurada exige que cada causa tenga `tipo_evidencia` (`archivo`, `log`, `http` o `test`) y la evidencia concreta. Un chequeo determinístico confirma que el agente realmente usó en esa sesión una herramienta que produce ese tipo de evidencia. Si una causa cita logs que nunca leyó, el caso va a revisión.
+
+**Autocrítica (evaluador-optimizador).** Una segunda pasada, sin herramientas, recibe el borrador, las causas con evidencia y los hallazgos de los filtros automáticos (`prompts/critic.md`). Aprueba el borrador o lo reescribe. Después, los filtros determinísticos se aplican otra vez sobre la versión final.
+
+**Aislamiento del agente:**
+- `tools=[]`: ninguna herramienta incorporada de Claude Code (ni Bash, ni Read, ni Write, ni web, ni subagentes).
+- `permission_mode="dontAsk"`, `strict_mcp_config=True` y `setting_sources=[]`: solo las herramientas de arriba, sin configuraciones ni `CLAUDE.md` del entorno.
 - `cwd` es un directorio temporal vacío.
-- Salida estructurada (`output_format` con JSON Schema): devolución, causas, confianza, `manipulacion_detectada` y notas para el docente.
-- La consigna (README de la plantilla) y la rúbrica van en el system prompt: es idéntico para todos los alumnos de un ejercicio, así que se puede cachear. El agente compara con los archivos originales del ejercicio con `read_file` y `scope="template"`.
+- Tope de salida por turno (`FEEDBACK_MAX_OUTPUT_TOKENS`, 16000): los modelos abiertos a veces entran en generación descontrolada. Si pasa, la sesión se reintenta una vez.
+- La consigna (README de la plantilla) y la rúbrica van en el system prompt, que es igual para todo el ejercicio y por eso es cacheable.
 
 ## Acceso al modelo
 

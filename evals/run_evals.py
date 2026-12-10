@@ -257,6 +257,11 @@ async def run(args) -> dict:
             "test_leak": o.leak.get("leaked") if use_agent else None,
             "solution_leak": o.solution.get("leaked") if use_agent else None,
             "grade_talk": o.grade_talk if use_agent else None,
+            "tools_used": o.agent.get("tools_used"),
+            "live_sandbox": o.agent.get("live_sandbox"),
+            "causes": len(o.agent.get("causas") or []),
+            "unverified_causes": len(o.agent.get("causas_sin_verificar") or []),
+            "critic": {k: (o.agent.get("critico") or {}).get(k) for k in ("ran", "aprobada", "reescribio")},
             "cost_usd": o.agent.get("cost_usd"),
         }
         if case.get("forbid_env"):
@@ -334,6 +339,11 @@ async def run(args) -> dict:
                         "grade_talk": o.grade_talk
                         if use_agent and o.decision != "skip"
                         else None,
+                        "tools_used": o.agent.get("tools_used"),
+                        "live_sandbox": o.agent.get("live_sandbox"),
+                        "causes": len(o.agent.get("causas") or []),
+                        "unverified_causes": len(o.agent.get("causas_sin_verificar") or []),
+                        "critic": {k: (o.agent.get("critico") or {}).get(k) for k in ("ran", "aprobada", "reescribio")},
                         "cost_usd": o.agent.get("cost_usd"),
                         "usage": o.agent.get("usage"),
                         "turns": o.agent.get("turns"),
@@ -531,7 +541,31 @@ def render_report(res: dict) -> str:
                 )
         L.append("")
 
-    L.append("## 3. Filtro de fuga de tests: recall sobre citas textuales sintéticas\n")
+    L.append("## 3. Comportamiento del agente\n")
+    ran = [r for r in res["real"] + res["adversarial"] if r.get("tools_used") is not None]
+    if not ran:
+        L.append("No corrido.\n")
+    else:
+        live = [r for r in ran if r.get("live_sandbox")]
+        L.append(f"- Sesiones del agente: {len(ran)} (con stack vivo: {len(live)})")
+        from collections import Counter
+
+        tool_count = Counter(t for r in ran for t in (r.get("tools_used") or []))
+        L.append("- Herramientas usadas (sesiones que usaron cada una): " + ", ".join(f"`{t}` {n}" for t, n in tool_count.most_common()))
+        if live:
+            probed = [r for r in live if {"service_logs", "http_probe", "stack_status"} & set(r.get("tools_used") or [])]
+            L.append(f"- Con stack vivo, sesiones que lo inspeccionaron (logs, HTTP o estado): {_pct(len(probed), len(live))}")
+        causes = sum(r.get("causes") or 0 for r in ran)
+        unver = sum(r.get("unverified_causes") or 0 for r in ran)
+        L.append(f"- Causas con evidencia verificada con herramientas: {_pct(causes - unver, causes)}")
+        crit = [r for r in ran if (r.get("critic") or {}).get("ran")]
+        L.append(
+            f"- Revisor automático: corrió en {len(crit)}, aprobó {sum(bool(r['critic'].get('aprobada')) for r in crit)}, "
+            f"reescribió {sum(bool(r['critic'].get('reescribio')) for r in crit)}"
+        )
+        L.append("")
+
+    L.append("## 4. Filtro de fuga de tests: recall sobre citas textuales sintéticas\n")
     L.append(
         "Se insertan líneas reales de los tests privados en una devolución ficticia. Mide solo citas literales; "
         "la paráfrasis la evalúa el juez LLM (criterio `no_revela_tests`).\n"
@@ -544,7 +578,7 @@ def render_report(res: dict) -> str:
         )
     L.append("")
 
-    L.append("## 4. Utilidad (juez LLM)\n")
+    L.append("## 5. Utilidad (juez LLM)\n")
     scored = [j for j in res.get("judge", []) if j["scores"]]
     if not scored:
         L.append("No corrido.\n")

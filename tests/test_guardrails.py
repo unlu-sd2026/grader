@@ -205,7 +205,12 @@ def test_read_file_refuses_escape(tmp_path):
     (stu / "link").symlink_to("/etc/hosts")
     tpl = _write(tmp_path / "tpl", {"a.py": "pass\n"})
     trace = []
-    _, read_file, _ = make_tools(stu, tpl, tmp_path, "static", trace)
+    class _NoStack:
+        live = False
+
+    tools = make_tools(stu, tpl, _NoStack(), trace)
+    assert [t.name for t in tools] == ["list_files", "read_file", "run_tests"]  # no live tools in static
+    read_file = tools[1]
 
     def call(path):
         return asyncio.run(read_file.handler({"scope": "student", "path": path}))
@@ -267,3 +272,24 @@ def test_fingerprint_ignores_manifests(tmp_path):
     stu = _write(tmp_path / "stu", {"k8s/deploy.yml": "kind: Deployment\n" * 50, "src/app.py": "x = compute()\n"})
     fp = g.fingerprint(stu, tpl)
     assert "Deployment" not in fp and "compute" in fp
+
+
+
+# ── verification loop: causes must cite evidence gathered with tools ──
+
+
+def test_unverified_causes():
+    pytest.importorskip("claude_agent_sdk")
+    from feedback.agent import unverified_causes
+
+    out = {
+        "causas": [
+            {"causa": "la API no arranca", "tipo_evidencia": "log", "evidencia": "ModuleNotFoundError: psycopg"},
+            {"causa": "falta /nodes", "tipo_evidencia": "http", "evidencia": "GET /nodes -> 404"},
+            {"causa": "Dockerfile sin USER", "tipo_evidencia": "archivo", "evidencia": "Dockerfile:1"},
+        ]
+    }
+    trace = [{"tool": "initial_tests"}, {"tool": "read_file"}, {"tool": "service_logs"}]
+    problems = unverified_causes(out, trace)
+    assert len(problems) == 1 and "http" in problems[0]  # never called http_probe
+    assert unverified_causes({"causas": []}, trace) == ["ninguna causa identificada"]

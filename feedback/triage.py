@@ -35,6 +35,8 @@ def decide(
     test_leak: bool,
     solution_leak: bool,
     grade_talk: list[str],
+    unverified_causes: list[str] | None = None,
+    critic_rejected: bool = False,
 ) -> Decision:
     if all_passed:
         return Decision("skip", ["todos los tests pasan: no hace falta devolución"])
@@ -66,4 +68,8 @@ def decide(
         )
     if grade_talk:
         reasons.append("la devolución habla de la nota: " + ", ".join(grade_talk))
+    if unverified_causes:
+        reasons.append("causas sin evidencia verificada con herramientas: " + "; ".join(unverified_causes[:3]))
+    if critic_rejected:
+        reasons.append("el revisor automático rechazó la devolución y no propuso una versión corregida")
     return Decision("review" if reasons else "publish", reasons)

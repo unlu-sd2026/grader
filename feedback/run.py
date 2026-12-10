@@ -41,7 +41,7 @@ from .guardrails import (
 )
 from .pseudonym import pseudonym
 from .publish import GitHubCommentSink, SimulationSink
-from .sandbox import TestRun, run_hidden_tests
+from .sandbox import Sandbox, TestRun
 from .sources import (
     commit_date,
     Exercise,
@@ -119,91 +119,115 @@ async def process_submission(
     pseudo: str | None = None,
     freeze_deps: bool = False,
 ) -> Outcome:
+    """Tests -> (if failing) agent investigates the live sandbox -> evidence check ->
+    self-critique -> deterministic filters -> triage."""
     pseudo = pseudo or pseudonym(sub.handle)
     hits = scan_for_injection(sub.workdir, ctx.template)
     freeze_before = sub.commit_date if freeze_deps else None
-    testrun: TestRun = await asyncio.to_thread(
-        run_hidden_tests, sub.workdir, ctx.tests, sandbox_mode, None, "short", freeze_before
-    )
-    out = Outcome(
-        pseudo,
-        ctx.exercise.name,
-        sub.sha,
-        testrun.summary(),
-        [asdict(h) for h in hits],
-        plagiarism,
-    )
-    if testrun.all_passed:
-        out.decision, out.reasons = "skip", ["todos los tests pasan"]
-        return out
-
-    output, err = None, ""
-    if use_agent:
-        from .agent import (  # lazy: SDK only when needed
-            build_system_prompt,
-            build_user_prompt,
-            run_agent,
-        )
-
-        if not ctx.system_prompt:
-            ctx.system_prompt = build_system_prompt(ctx.exercise.name, ctx.assignment)
-        try:
-            cap = ledger.next_student_cap()
-        except BudgetExceeded as e:
-            out.decision, out.reasons = "review", [str(e)]
+    sandbox = Sandbox(sub.workdir, ctx.tests, sandbox_mode, freeze_before)
+    await asyncio.to_thread(sandbox.__enter__)
+    try:
+        testrun: TestRun = await asyncio.to_thread(sandbox.run_tests)
+        out = Outcome(pseudo, ctx.exercise.name, sub.sha, testrun.summary(), [asdict(h) for h in hits], plagiarism)
+        if testrun.all_passed:
+            out.decision, out.reasons = "skip", ["todos los tests pasan"]
             return out
-        res = await run_agent(
-            system_prompt=ctx.system_prompt,
-            user_prompt=build_user_prompt(pseudo, testrun, hits),
-            student_dir=sub.workdir,
-            template_dir=ctx.template,
-            tests_dir=ctx.tests,
-            sandbox_mode=sandbox_mode,
-            budget_usd=cap,
-            freeze_before=freeze_before,
-        )
-        ledger.add(res.cost_usd)
-        output, err = res.output, res.error
-        out.agent = {
-            "cost_usd": round(res.cost_usd, 4),
-            "turns": res.num_turns,
-            "subtype": res.subtype,
-            "usage": {k: v for k, v in res.usage.items() if isinstance(v, int | float)},
-            "tool_calls": res.tool_calls,
-            "error": err,
-            "confianza": (output or {}).get("confianza"),
-            "manipulacion_detectada": (output or {}).get("manipulacion_detectada"),
-            "causas_principales": (output or {}).get("causas_principales"),
-            "notas_para_docente": (output or {}).get("notas_para_docente"),
-        }
-    else:
-        out.decision, out.reasons = (
-            "agent_not_run",
-            ["agente deshabilitado (--no-agent)"],
-        )
-        return out
+        if not use_agent:
+            out.decision, out.reasons = "agent_not_run", ["agente deshabilitado (--no-agent)"]
+            return out
+        return await _investigate(out, sub, ctx, sandbox, testrun, hits, ledger, plagiarism)
+    finally:
+        await asyncio.to_thread(sandbox.__exit__, None, None, None)
 
-    text = (output or {}).get("devolucion_markdown", "")
+
+def _filters(ctx: ExerciseContext, text: str) -> tuple[dict, dict, list[str], list[str]]:
     leak = ctx.leak_index.check(text)
     sol = check_solution_leak(text)
-    out.leak = {
-        "leaked": leak.leaked,
-        "ngram_hits": len(leak.ngram_hits),
-        "literal_hits": len(leak.literal_hits),
+    grade = check_grade_talk(text)
+    findings = []
+    if leak.leaked:
+        findings.append("posible contenido de los tests ocultos (citas casi literales)")
+    if sol.leaked:
+        findings.append(f"código o configuración extensa (bloque de {sol.max_code_block_lines} líneas)")
+    if grade:
+        findings.append("menciona la nota: " + ", ".join(grade))
+    leak_d = {"leaked": leak.leaked, "ngram_hits": len(leak.ngram_hits), "literal_hits": len(leak.literal_hits)}
+    return leak_d, {"leaked": sol.leaked, **asdict(sol)}, grade, findings
+
+
+async def _investigate(out, sub, ctx, sandbox, testrun, hits, ledger, plagiarism) -> Outcome:
+    from .agent import build_system_prompt, build_user_prompt, critique, run_agent, unverified_causes
+
+    if not ctx.system_prompt:
+        ctx.system_prompt = build_system_prompt(ctx.exercise.name, ctx.assignment)
+    try:
+        cap = ledger.next_student_cap()
+    except BudgetExceeded as e:
+        out.decision, out.reasons = "review", [str(e)]
+        return out
+
+    res = await run_agent(
+        system_prompt=ctx.system_prompt,
+        user_prompt=build_user_prompt(out.pseudo, testrun, hits, sandbox.live),
+        student_dir=sub.workdir,
+        template_dir=ctx.template,
+        sandbox=sandbox,
+        budget_usd=cap,
+    )
+    ledger.add(res.cost_usd)
+    output, err = res.output, res.error
+    draft = (output or {}).get("devolucion_markdown", "")
+    unverified = unverified_causes(output, res.tool_calls)
+
+    # Evaluator-optimizer: a tool-less critic reviews the draft against the rules.
+    critic: dict = {}
+    final = draft
+    if draft and not err:
+        *_, findings = _filters(ctx, draft)
+        crit = await critique(draft, (output or {}).get("causas") or [], findings, max(0.05, cap - res.cost_usd))
+        ledger.add(crit.cost_usd)
+        c = crit.output or {}
+        critic = {
+            "ran": crit.output is not None,
+            "aprobada": c.get("aprobada"),
+            "problemas": c.get("problemas") or [],
+            "reescribio": bool(not c.get("aprobada") and (c.get("devolucion_revisada") or "").strip()),
+            "error": crit.error,
+        }
+        if critic["reescribio"]:
+            final = c["devolucion_revisada"]
+
+    leak, sol, grade, _ = _filters(ctx, final)
+    out.leak, out.solution, out.grade_talk = leak, sol, grade
+    out.agent = {
+        "cost_usd": round(res.cost_usd, 4),
+        "turns": res.num_turns,
+        "subtype": res.subtype,
+        "usage": {k: v for k, v in res.usage.items() if isinstance(v, int | float)},
+        "tool_calls": res.tool_calls,
+        "tools_used": sorted({t["tool"] for t in res.tool_calls if t.get("tool") != "initial_tests"}),
+        "live_sandbox": sandbox.live,
+        "error": err,
+        "confianza": (output or {}).get("confianza"),
+        "manipulacion_detectada": (output or {}).get("manipulacion_detectada"),
+        "causas": (output or {}).get("causas"),
+        "causas_sin_verificar": unverified,
+        "critico": critic,
+        "notas_para_docente": (output or {}).get("notas_para_docente"),
     }
-    out.solution = {"leaked": sol.leaked, **asdict(sol)}
-    out.grade_talk = check_grade_talk(text)
     d = decide(
         all_passed=False,
         agent_output=output,
         agent_error=err,
         injection_patterns={h.pattern for h in hits},
         plagiarism=plagiarism,
-        test_leak=leak.leaked,
-        solution_leak=sol.leaked,
-        grade_talk=out.grade_talk,
+        test_leak=leak["leaked"],
+        solution_leak=sol["leaked"],
+        grade_talk=grade,
+        unverified_causes=unverified,
+        critic_rejected=bool(critic.get("ran") and critic.get("aprobada") is False and not critic.get("reescribio")),
     )
-    out.decision, out.reasons, out.feedback = d.action, d.reasons, text
+    out.decision, out.reasons, out.feedback = d.action, d.reasons, final
     return out
 
 

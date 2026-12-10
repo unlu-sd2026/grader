@@ -250,6 +250,154 @@ def self_run(run: TestRun, cmd: list[str]) -> None:
         run.raw_output = f"TIMEOUT: los tests tardaron más de {SANDBOX_TIMEOUT_S}s"
 
 
+_COMPOSE_FILES = ("docker-compose.yml", "compose.yml", "compose.yaml")
+_PROBE_SCRIPT = r"""
+import sys, urllib.request, urllib.error
+method, url, body = sys.argv[1], sys.argv[2], sys.argv[3].encode() or None
+req = urllib.request.Request(url, data=body, method=method, headers={"Content-Type": "application/json"})
+try:
+    with urllib.request.urlopen(req, timeout=10) as r:
+        print("HTTP", r.status); print(r.read(3000).decode("utf-8", "replace"))
+except urllib.error.HTTPError as e:
+    print("HTTP", e.code); print(e.read(3000).decode("utf-8", "replace"))
+except Exception as e:
+    print("ERROR", type(e).__name__, e)
+"""
+
+
+class Sandbox:
+    """Everything that executes student code, for one submission, kept alive while the agent
+    investigates. Static mode: throwaway containers with --network none. Compose mode: a
+    private Docker-in-Docker daemon where the student's stack runs and can be inspected
+    (ps, logs, HTTP probes) and where the hidden tests run. Exiting removes everything.
+    """
+
+    def __init__(self, student_dir: Path, tests_dir: Path, mode: str = "static", freeze_before: str | None = None):
+        self.student_dir, self.tests = student_dir, tests_dir.resolve()
+        self.freeze_before = freeze_before
+        self.frozen_deps: list[str] = []
+        self._tmp = tempfile.TemporaryDirectory(prefix="fb-sandbox-")
+        self.work, self.out = Path(self._tmp.name) / "work", Path(self._tmp.name) / "out"
+        self.dind: Dind | None = None
+        self.mode = mode
+        self.setup_error = ""
+
+    # lifecycle
+    def __enter__(self) -> Sandbox:
+        shutil.copytree(self.student_dir, self.work, symlinks=True)
+        # Symlinks inside the student repo could point at host files once mounted; drop them.
+        for p in list(self.work.rglob("*")):
+            if p.is_symlink():
+                p.unlink()
+        self.out.mkdir()
+        if self.freeze_before:
+            from .freeze import freeze_requirements
+
+            self.frozen_deps = freeze_requirements(self.work, self.freeze_before)
+        os.chmod(self.out, 0o777)
+        for p in [self.work, *self.work.rglob("*")]:
+            p.chmod(0o777 if p.is_dir() else 0o666)
+        has_compose = any((self.work / n).exists() for n in _COMPOSE_FILES)
+        if self.mode == "compose" and has_compose:
+            env_example = self.work / ".env.example"
+            if env_example.exists() and not (self.work / ".env").exists():
+                shutil.copy2(env_example, self.work / ".env")
+            try:
+                self.dind = Dind(self.work).__enter__()
+            except (RuntimeError, subprocess.CalledProcessError) as e:
+                self.setup_error = str(e)
+        elif self.mode == "compose":
+            self.mode = "static"  # no compose file: nothing to bring up
+        return self
+
+    def __exit__(self, *exc) -> None:
+        if self.dind:
+            self.dind.__exit__(None, None, None)
+        self._tmp.cleanup()
+
+    @property
+    def live(self) -> bool:
+        return self.dind is not None
+
+    def _cli(self, args: list[str], timeout: int = 120) -> subprocess.CompletedProcess:
+        assert self.dind
+        return self.dind.cli(self.work, self.tests, self.out, args, timeout)
+
+    # stack
+    def ensure_up(self) -> tuple[bool, str]:
+        """Brings the student's stack up (idempotent). Returns (ok, evidence if it failed)."""
+        if not self.dind:
+            return False, self.setup_error or "Este ejercicio no tiene stack de compose (modo static)."
+        up = self._cli(["compose", "up", "--build", "-d", "--wait", "--wait-timeout", "120"], SANDBOX_TIMEOUT_S)
+        if up.returncode == 0:
+            return True, ""
+        up_txt = "\n".join(ln for ln in up.stderr.splitlines() if not _NOISE.search(ln))[-1500:]
+        ps = self._cli(["compose", "ps", "-a"], 60).stdout[-1500:]
+        logs = self._cli(["compose", "logs", "--no-color", "--tail", "40"], 60).stdout[-4000:]
+        return False, (
+            "El stack de docker compose del alumno no levantó.\n"
+            f"--- compose up ---\n{up_txt}\n--- compose ps ---\n{ps}\n--- logs ---\n{logs}"
+        )
+
+    def compose_ps(self) -> str:
+        if not self.dind:
+            return "No hay stack vivo (modo static)."
+        self.ensure_up()
+        r = self._cli(["compose", "ps", "-a", "--format", "table {{.Service}}\t{{.State}}\t{{.Status}}\t{{.Ports}}"], 60)
+        return (r.stdout or r.stderr)[-3000:]
+
+    def service_logs(self, service: str, tail: int = 80) -> str:
+        if not self.dind:
+            return "No hay stack vivo (modo static)."
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", service):
+            return "Nombre de servicio inválido."
+        self.ensure_up()
+        r = self._cli(["compose", "logs", "--no-color", "--tail", str(max(1, min(tail, 300))), service], 60)
+        return (r.stdout + r.stderr)[-6000:]
+
+    def http_probe(self, method: str, path: str, port: int = 8080, body: str = "") -> str:
+        """HTTP request to the student's stack, from inside its private network only."""
+        if not self.dind:
+            return "No hay stack vivo (modo static)."
+        method = method.upper()
+        if method not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}:
+            return "Método no permitido."
+        if not path.startswith("/") or len(path) > 300 or not (1 <= int(port) <= 65535) or len(body) > 4096:
+            return "Parámetros inválidos (la ruta empieza con /, el body tiene hasta 4 KB)."
+        self.ensure_up()
+        cmd = docker_run_cmd(
+            self.work, self.tests, self.out, self.dind.network, None, "short", None,
+            ["python", "-c", _PROBE_SCRIPT, method, f"http://127.0.0.1:{int(port)}{path}", body],
+        )  # fmt: skip
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=_scrubbed_env())
+        return (r.stdout + r.stderr)[-4000:]
+
+    # tests
+    def run_tests(self, k: str | None = None, tb: str = "short") -> TestRun:
+        run = TestRun(mode=self.mode, frozen_deps=self.frozen_deps)
+        junit = self.out / "junit.xml"
+        junit.unlink(missing_ok=True)
+        if self.mode == "compose":
+            if not self.dind:
+                run.sandbox_error = self.setup_error or "no se pudo preparar el sandbox"
+                return run
+            ok, evidence = self.ensure_up()
+            if not ok:
+                # The student's stack did not come up (build error, crash, unhealthy):
+                # the student's problem, not the sandbox's. Keep the evidence.
+                run.stack_failed, run.sandbox_error = True, evidence
+            self_run(run, docker_run_cmd(self.work, self.tests, self.out, self.dind.network, k, tb, self.dind.env))
+        else:
+            self_run(run, docker_run_cmd(self.work, self.tests, self.out, "none", k, tb))
+        run.tests = _parse_junit(junit)
+        if run.stack_failed:
+            for t in run.tests:  # connection errors are a consequence of the stack not starting
+                t.infra = False
+        if not run.tests and not run.sandbox_error:
+            run.sandbox_error = "pytest no produjo resultados (¿error de colección o del sandbox?)"
+        return run
+
+
 def run_hidden_tests(
     student_dir: Path,
     tests_dir: Path,
@@ -258,58 +406,6 @@ def run_hidden_tests(
     tb: str = "short",
     freeze_before: str | None = None,
 ) -> TestRun:
-    """Runs pytest on a fresh copy of student_dir. Never mutates student_dir."""
-    run = TestRun(mode=mode)
-    with tempfile.TemporaryDirectory(prefix="fb-sandbox-") as tmp:
-        work, out = Path(tmp) / "work", Path(tmp) / "out"
-        shutil.copytree(student_dir, work, symlinks=True)
-        # Symlinks inside the student repo could point at host files once mounted; drop them.
-        for p in list(work.rglob("*")):
-            if p.is_symlink():
-                p.unlink()
-        out.mkdir()
-        if freeze_before:
-            from .freeze import freeze_requirements
-
-            run.frozen_deps = freeze_requirements(work, freeze_before)
-        os.chmod(out, 0o777)
-        for p in [work, *work.rglob("*")]:
-            p.chmod(0o777 if p.is_dir() else 0o666)
-
-        has_compose = any(
-            (work / n).exists() for n in ("docker-compose.yml", "compose.yml", "compose.yaml")
-        )
-        if mode == "compose" and has_compose:
-            env_example = work / ".env.example"
-            if env_example.exists() and not (work / ".env").exists():
-                shutil.copy2(env_example, work / ".env")
-            try:
-                with Dind(work) as d:
-                    tests = tests_dir.resolve()
-                    up = d.cli(work, tests, out, ["compose", "up", "--build", "-d", "--wait", "--wait-timeout", "120"], SANDBOX_TIMEOUT_S)
-                    if up.returncode != 0:
-                        # The student's stack did not come up (build error, crash, unhealthy):
-                        # the student's problem, not the sandbox's. Keep the evidence.
-                        run.stack_failed = True
-                        up_txt = "\n".join(ln for ln in up.stderr.splitlines() if not _NOISE.search(ln))[-1500:]
-                        ps = d.cli(work, tests, out, ["compose", "ps", "-a"], 60).stdout[-1500:]
-                        logs = d.cli(work, tests, out, ["compose", "logs", "--no-color", "--tail", "40"], 60).stdout[-4000:]
-                        run.sandbox_error = (
-                            "El stack de docker compose del alumno no levantó.\n"
-                            f"--- compose up ---\n{up_txt}\n--- compose ps ---\n{ps}\n--- logs ---\n{logs}"
-                        )
-                    self_run(run, docker_run_cmd(work, tests, out, d.network, k, tb, d.env))
-            except RuntimeError as e:
-                run.sandbox_error = str(e)
-        else:
-            self_run(run, docker_run_cmd(work, tests_dir.resolve(), out, "none", k, tb))
-        run.tests = _parse_junit(out / "junit.xml")
-        if run.stack_failed:
-            # Connection errors are a consequence of the student's stack not starting.
-            for t in run.tests:
-                t.infra = False
-        if not run.tests and not run.sandbox_error:
-            run.sandbox_error = (
-                "pytest no produjo resultados (¿error de colección o del sandbox?)"
-            )
-    return run
+    """One-shot run on a fresh copy of student_dir. Never mutates student_dir."""
+    with Sandbox(student_dir, tests_dir, mode, freeze_before) as sb:
+        return sb.run_tests(k, tb)
