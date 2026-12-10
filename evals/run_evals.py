@@ -51,7 +51,13 @@ from feedback.run import (
     process_submission,
 )
 from feedback.sandbox import run_hidden_tests
-from feedback.sources import Submission, list_fork_owners, load_exercises, shallow_clone
+from feedback.sources import (
+    Submission,
+    commit_date,
+    list_fork_owners,
+    load_exercises,
+    shallow_clone,
+)
 
 EVALS = REPO_ROOT / "evals"
 RESULTS = EVALS / "results"
@@ -204,6 +210,8 @@ async def run(args) -> dict:
     results = {
         "run_id": run_id,
         "model": MODEL if use_agent else None,
+        "sandbox": args.sandbox,
+        "freeze_deps": not args.no_freeze_deps,
         "judge_model": JUDGE_MODEL if (use_agent and not args.no_judge) else None,
         "endpoint": "anthropic"
         if is_anthropic_api()
@@ -285,22 +293,26 @@ async def run(args) -> dict:
                 dest = cache / "forks" / n / handle
                 sha = shallow_clone(repo, dest)
                 if sha:
-                    subs.append(Submission(ctx.exercise, handle, repo, sha, dest))
+                    subs.append(Submission(ctx.exercise, handle, repo, sha, dest, commit_date(dest)))
             fps = {s.handle: fingerprint(s.workdir, ctx.template) for s in subs}
             sim = similar_pairs(fps, PLAGIARISM_THRESHOLD)
             print(f"== {n}: {len(subs)} entregas clonadas")
+            agent_runs = 0
             for s in subs:
                 ps = pseudonym(s.handle)
                 plag = [(pseudonym(h), r) for h, r in sim.get(s.handle, [])]
+                agent_here = use_agent and (args.agent_per_exercise <= 0 or agent_runs < args.agent_per_exercise)
                 o = await process_submission(
                     s,
                     ctx,
-                    use_agent=use_agent,
+                    use_agent=agent_here,
                     sandbox_mode=args.sandbox,
                     ledger=ledger,
                     plagiarism=plag,
                     pseudo=ps,
+                    freeze_deps=not args.no_freeze_deps,
                 )
+                agent_runs += o.decision in ("publish", "review")
                 results["real"].append(
                     {
                         "pseudo": ps,
@@ -379,6 +391,12 @@ def render_report(res: dict) -> str:
         f"- Modelo del agente: {res['model'] or 'NO CORRIDO (sin agente en esta corrida)'}"
     )
     local = res.get("endpoint") not in (None, "anthropic")
+    if res.get("sandbox"):
+        L.append(
+            f"- Sandbox: {res['sandbox']}"
+            + (" (Docker-in-Docker por entrega)" if res["sandbox"] == "compose" else " (sin red)")
+            + ("; dependencias limitadas a la fecha de cada commit" if res.get("freeze_deps") else "")
+        )
     L.append(
         f"- Juez LLM: {res.get('judge_model') or 'sí' if res['judge_ran'] else 'NO CORRIDO'}"
     )
@@ -423,6 +441,9 @@ def render_report(res: dict) -> str:
             f"- Con posible copia (similitud ≥ {PLAGIARISM_THRESHOLD}): {_pct(len(plag), len(real))}"
         )
         if res["agent_ran"]:
+            # Agent metrics only over submissions where the agent actually ran (sampled).
+            failing = [r for r in failing if r["decision"] in ("publish", "review")]
+            L.append(f"- Entregas con fallas donde corrió el agente (muestra): {len(failing)}")
             pub = [r for r in failing if r["decision"] == "publish"]
             L.append(
                 f"- Se publicarían (pasan todos los guardrails): {_pct(len(pub), len(failing))}"
@@ -545,11 +566,22 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--exercises", nargs="*")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument(
+        "--agent-per-exercise",
+        type=int,
+        default=0,
+        help="Máximo de entregas con fallas donde corre el agente, por ejercicio (0 = todas)",
+    )
     ap.add_argument("--no-agent", action="store_true")
     ap.add_argument("--no-judge", action="store_true")
     ap.add_argument("--judge-sample", type=int, default=40)
     ap.add_argument("--skip-real", action="store_true")
     ap.add_argument("--sandbox", choices=["static", "compose"], default="static")
+    ap.add_argument(
+        "--no-freeze-deps",
+        action="store_true",
+        help="No limitar dependencias a la fecha del commit (por defecto se limitan: replay histórico)",
+    )
     ap.add_argument("--test-suite", default=str(TEST_SUITE_DIR))
     ap.add_argument("--out", default=str(REPO_ROOT / "out"))
     ap.add_argument("--max-run-usd", type=float, default=MAX_USD_PER_RUN)

@@ -27,7 +27,9 @@ gh workflow run grade.yml -R unlu-sd2026/grader
 
 ## Feedback agent (prototype, simulation mode)
 
-A separate workflow (`feedback.yml`, manual trigger only) runs a Claude Agent SDK agent on failing submissions and drafts formative feedback in Spanish: what is failing and where to look, without the solution. It never sets grades (pytest still does) and, in this phase, never posts to student repos.
+A separate workflow (`feedback.yml`, manual trigger only) runs an agent built with the Claude Agent SDK on failing submissions and drafts formative feedback in Spanish: what is failing and where to look, without the solution. It never sets grades (pytest still does) and, in this phase, never posts to student repos.
 
-- Architecture, guardrails (prompt injection, hidden-test leak filter, cost caps, sandbox, teacher review) and how to reproduce: [docs/feedback-agent.md](docs/feedback-agent.md)
+- Model: an open model (`qwen3.8:27b`) served by Ollama in the course cluster through the Anthropic-compatible API, at no per-token cost. Claude works by changing three environment variables.
+- Sandbox: hidden tests run in throwaway containers; stack exercises get their own Docker-in-Docker daemon per submission.
+- Architecture, guardrails (prompt injection, hidden-test leak filter, cost caps, sandbox, teacher review), model access and how to reproduce: [docs/feedback-agent.md](docs/feedback-agent.md)
 - Latest eval numbers: [evals/REPORT.md](evals/REPORT.md)

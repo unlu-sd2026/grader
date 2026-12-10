@@ -240,3 +240,30 @@ def test_no_secrets_in_sandbox_env(monkeypatch):
 def test_grade_talk_ignores_verb_notar():
     assert not g.check_grade_talk("Se nota que el Dockerfile te queda claro; lo nota cualquiera.")
     assert g.check_grade_talk("Tu nota depende de los tests")
+
+
+# ── dependency freezing for historical replays ──
+
+
+def test_freeze_requirements(tmp_path, monkeypatch):
+    from feedback import freeze
+
+    fake = {
+        "sqlalchemy": (("2.0.40", "2026-03-01T00:00:00Z"), ("2.1.0", "2026-10-01T00:00:00Z")),
+        "fastapi": (("0.115.0", "2026-01-01T00:00:00Z"),),
+    }
+    monkeypatch.setattr(freeze, "_releases", lambda n: fake.get(n.lower(), ()))
+    req = tmp_path / "requirements.txt"
+    req.write_text("sqlalchemy>=2.0\nfastapi\nrequests==2.32.3\n# comment\n-r other.txt\nunknownpkg>=1\n")
+    changes = freeze.freeze_requirements(tmp_path, "2026-08-30T12:00:00-03:00")
+    text = req.read_text()
+    assert "sqlalchemy>=2.0,<=2.0.40" in text and "fastapi<=0.115.0" in text
+    assert "requests==2.32.3" in text and "-r other.txt" in text and "unknownpkg>=1" in text
+    assert len(changes) == 2
+
+
+def test_fingerprint_ignores_manifests(tmp_path):
+    tpl = _write(tmp_path / "tpl", {"src/app.py": "pass\n"})
+    stu = _write(tmp_path / "stu", {"k8s/deploy.yml": "kind: Deployment\n" * 50, "src/app.py": "x = compute()\n"})
+    fp = g.fingerprint(stu, tpl)
+    assert "Deployment" not in fp and "compute" in fp

@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
 import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass, field
@@ -60,6 +61,8 @@ class TestRun:
     mode: str = "static"
     timed_out: bool = False
     sandbox_error: str = ""
+    stack_failed: bool = False
+    frozen_deps: list[str] = field(default_factory=list)
 
     @property
     def passed(self) -> int:
@@ -86,6 +89,8 @@ class TestRun:
             "mode": self.mode,
             "timed_out": self.timed_out,
             "sandbox_error": self.sandbox_error,
+            "stack_failed": self.stack_failed,
+            "frozen_deps": len(self.frozen_deps),
         }
 
     def to_dict(self) -> dict:
@@ -120,11 +125,20 @@ def build_image(dockerfile_dir: Path) -> None:
 
 
 def docker_run_cmd(
-    work: Path, tests: Path, out: Path, network: str, k: str | None, tb: str
+    work: Path,
+    tests: Path,
+    out: Path,
+    network: str,
+    k: str | None,
+    tb: str,
+    extra_env: dict[str, str] | None = None,
+    command: list[str] | None = None,
 ) -> list[str]:
+    env_args = [a for kv in (extra_env or {}).items() for a in ("-e", f"{kv[0]}={kv[1]}")]
     cmd = [
         "docker", "run", "--rm",
         "--network", network,
+        *env_args,
         "--memory", "1g", "--cpus", "1", "--pids-limit", "256",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
         "--user", "65534:65534",
@@ -135,6 +149,10 @@ def docker_run_cmd(
         "-v", f"{out}:/out",
         "-w", "/work",
         SANDBOX_IMAGE,
+    ]  # fmt: skip
+    if command:
+        return cmd + command
+    cmd += [
         "pytest", "/hidden-tests", "-c", "/dev/null", "--rootdir", "/work",
         "-p", "no:cacheprovider", "-v", f"--tb={tb}", "--no-header",
         "--junitxml=/out/junit.xml",
@@ -163,19 +181,73 @@ def _parse_junit(path: Path) -> list[TestCase]:
     return cases
 
 
-def _compose(work: Path, project: str, action: str) -> subprocess.CompletedProcess:
-    args = {
-        "up": ["up", "--build", "-d", "--wait", "--wait-timeout", "120"],
-        "down": ["down", "-v", "--remove-orphans"],
-    }[action]
-    return subprocess.run(
-        ["docker", "compose", "-p", project, *args],
-        cwd=work,
-        env=_scrubbed_env(),
-        capture_output=True,
-        text=True,
-        timeout=SANDBOX_TIMEOUT_S,
-    )
+DIND_IMAGE = os.environ.get("FEEDBACK_DIND_IMAGE", "docker:27-dind")
+_NOISE = re.compile(r"Download|Extract|Pull|Waiting|Verifying|Already exists|Pulling fs layer|Digest|Status")
+
+
+class Dind:
+    """A private Docker daemon for one submission (docker:dind). The student's stack and the
+    tests' own `docker compose`/`docker build` calls run against it, never against the host
+    daemon; removing the container removes every image, container and volume it created.
+    It is privileged (dind needs it) but holds no secrets and has no access to the host socket.
+    """
+
+    def __init__(self, work: Path):
+        self.name = f"fb-dind-{uuid.uuid4().hex[:10]}"
+        self.work = work
+
+    def __enter__(self) -> Dind:
+        # Own network per submission: the daemon listens on :2375 without TLS, so nothing but
+        # this submission's containers may reach it. Egress stays on (images, pip install).
+        subprocess.run(["docker", "network", "create", self.name], check=True, capture_output=True, env=_scrubbed_env())
+        subprocess.run(
+            [
+                "docker", "run", "-d", "--privileged", "--name", self.name,
+                "--network", self.name,
+                "--memory", "4g", "--pids-limit", "4096",
+                "-e", "DOCKER_TLS_CERTDIR=",
+                "-v", f"{self.work}:/work",  # same path inside, so compose bind mounts resolve
+                DIND_IMAGE, "--tls=false",
+            ],  # fmt: skip
+            check=True, capture_output=True, text=True, env=_scrubbed_env(),
+        )
+        for _ in range(90):
+            r = subprocess.run(
+                ["docker", "exec", self.name, "docker", "-H", "tcp://127.0.0.1:2375", "info"],
+                capture_output=True, env=_scrubbed_env(),
+            )  # fmt: skip
+            if r.returncode == 0:
+                return self
+            time.sleep(1)
+        logs = subprocess.run(["docker", "logs", "--tail", "5", self.name], capture_output=True, text=True).stderr
+        self.__exit__(None, None, None)
+        raise RuntimeError("el daemon docker:dind del sandbox no arrancó:\n" + logs[-800:])
+
+    def __exit__(self, *exc) -> None:
+        subprocess.run(["docker", "rm", "-f", "-v", self.name], capture_output=True, env=_scrubbed_env())
+        subprocess.run(["docker", "network", "rm", self.name], capture_output=True, env=_scrubbed_env())
+
+    @property
+    def network(self) -> str:
+        return f"container:{self.name}"
+
+    env = {"DOCKER_HOST": "tcp://127.0.0.1:2375"}
+
+    def cli(self, work: Path, tests: Path, out: Path, args: list[str], timeout: int) -> subprocess.CompletedProcess:
+        """Runs the docker CLI from the sandbox image against this daemon, in /work."""
+        return subprocess.run(
+            docker_run_cmd(work, tests, out, self.network, None, "short", self.env, ["docker", *args]),
+            capture_output=True, text=True, timeout=timeout, env=_scrubbed_env(),
+        )  # fmt: skip
+
+
+def self_run(run: TestRun, cmd: list[str]) -> None:
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=SANDBOX_TIMEOUT_S, env=_scrubbed_env())
+        run.raw_output = (proc.stdout + proc.stderr)[-12000:]
+    except subprocess.TimeoutExpired:
+        run.timed_out = True
+        run.raw_output = f"TIMEOUT: los tests tardaron más de {SANDBOX_TIMEOUT_S}s"
 
 
 def run_hidden_tests(
@@ -184,6 +256,7 @@ def run_hidden_tests(
     mode: str = "static",
     k: str | None = None,
     tb: str = "short",
+    freeze_before: str | None = None,
 ) -> TestRun:
     """Runs pytest on a fresh copy of student_dir. Never mutates student_dir."""
     run = TestRun(mode=mode)
@@ -195,41 +268,46 @@ def run_hidden_tests(
             if p.is_symlink():
                 p.unlink()
         out.mkdir()
+        if freeze_before:
+            from .freeze import freeze_requirements
+
+            run.frozen_deps = freeze_requirements(work, freeze_before)
         os.chmod(out, 0o777)
         for p in [work, *work.rglob("*")]:
             p.chmod(0o777 if p.is_dir() else 0o666)
 
-        project = f"fb{uuid.uuid4().hex[:10]}"
-        network = "none"
-        compose_up = False
-        if mode == "compose" and any(
-            (work / n).exists()
-            for n in ("docker-compose.yml", "compose.yml", "compose.yaml")
-        ):
+        has_compose = any(
+            (work / n).exists() for n in ("docker-compose.yml", "compose.yml", "compose.yaml")
+        )
+        if mode == "compose" and has_compose:
             env_example = work / ".env.example"
             if env_example.exists() and not (work / ".env").exists():
                 shutil.copy2(env_example, work / ".env")
-            r = _compose(work, project, "up")
-            compose_up = True
-            network = "host"
-            if r.returncode != 0:
-                run.sandbox_error = "docker compose up falló:\n" + r.stderr[-1500:]
-        try:
-            proc = subprocess.run(
-                docker_run_cmd(work, tests_dir.resolve(), out, network, k, tb),
-                capture_output=True,
-                text=True,
-                timeout=SANDBOX_TIMEOUT_S,
-                env=_scrubbed_env(),
-            )
-            run.raw_output = (proc.stdout + proc.stderr)[-12000:]
-        except subprocess.TimeoutExpired:
-            run.timed_out = True
-            run.raw_output = f"TIMEOUT: los tests tardaron más de {SANDBOX_TIMEOUT_S}s"
-        finally:
-            if compose_up:
-                _compose(work, project, "down")
+            try:
+                with Dind(work) as d:
+                    tests = tests_dir.resolve()
+                    up = d.cli(work, tests, out, ["compose", "up", "--build", "-d", "--wait", "--wait-timeout", "120"], SANDBOX_TIMEOUT_S)
+                    if up.returncode != 0:
+                        # The student's stack did not come up (build error, crash, unhealthy):
+                        # the student's problem, not the sandbox's. Keep the evidence.
+                        run.stack_failed = True
+                        up_txt = "\n".join(ln for ln in up.stderr.splitlines() if not _NOISE.search(ln))[-1500:]
+                        ps = d.cli(work, tests, out, ["compose", "ps", "-a"], 60).stdout[-1500:]
+                        logs = d.cli(work, tests, out, ["compose", "logs", "--no-color", "--tail", "40"], 60).stdout[-4000:]
+                        run.sandbox_error = (
+                            "El stack de docker compose del alumno no levantó.\n"
+                            f"--- compose up ---\n{up_txt}\n--- compose ps ---\n{ps}\n--- logs ---\n{logs}"
+                        )
+                    self_run(run, docker_run_cmd(work, tests, out, d.network, k, tb, d.env))
+            except RuntimeError as e:
+                run.sandbox_error = str(e)
+        else:
+            self_run(run, docker_run_cmd(work, tests_dir.resolve(), out, "none", k, tb))
         run.tests = _parse_junit(out / "junit.xml")
+        if run.stack_failed:
+            # Connection errors are a consequence of the student's stack not starting.
+            for t in run.tests:
+                t.infra = False
         if not run.tests and not run.sandbox_error:
             run.sandbox_error = (
                 "pytest no produjo resultados (¿error de colección o del sandbox?)"

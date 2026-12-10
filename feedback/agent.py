@@ -115,6 +115,7 @@ def make_tools(
     tests_dir: Path,
     sandbox_mode: str,
     trace: list[dict],
+    freeze_before: str | None = None,
 ):
     roots = {"student": student_dir, "template": template_dir}
     test_cache: dict[str, TestRun] = {}
@@ -204,7 +205,7 @@ def make_tools(
         key = k or ""
         if key not in test_cache:
             test_cache[key] = await asyncio.to_thread(
-                run_hidden_tests, student_dir, tests_dir, sandbox_mode, k, "long"
+                run_hidden_tests, student_dir, tests_dir, sandbox_mode, k, "long", freeze_before
             )
         return _text(
             json.dumps(test_cache[key].to_dict(), ensure_ascii=False, indent=1)[:20000]
@@ -252,11 +253,12 @@ async def run_agent(
     tests_dir: Path,
     sandbox_mode: str,
     budget_usd: float,
+    freeze_before: str | None = None,
 ) -> AgentResult:
     trace: list[dict] = []
     server = create_sdk_mcp_server(
         SERVER,
-        tools=make_tools(student_dir, template_dir, tests_dir, sandbox_mode, trace),
+        tools=make_tools(student_dir, template_dir, tests_dir, sandbox_mode, trace, freeze_before),
     )
     with tempfile.TemporaryDirectory(prefix="fb-agent-cwd-") as cwd:
         options = ClaudeAgentOptions(

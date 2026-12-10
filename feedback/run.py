@@ -43,6 +43,7 @@ from .pseudonym import pseudonym
 from .publish import GitHubCommentSink, SimulationSink
 from .sandbox import TestRun, run_hidden_tests
 from .sources import (
+    commit_date,
     Exercise,
     Submission,
     hidden_tests_dir,
@@ -116,11 +117,13 @@ async def process_submission(
     ledger: CostLedger,
     plagiarism: list,
     pseudo: str | None = None,
+    freeze_deps: bool = False,
 ) -> Outcome:
     pseudo = pseudo or pseudonym(sub.handle)
     hits = scan_for_injection(sub.workdir, ctx.template)
+    freeze_before = sub.commit_date if freeze_deps else None
     testrun: TestRun = await asyncio.to_thread(
-        run_hidden_tests, sub.workdir, ctx.tests, sandbox_mode
+        run_hidden_tests, sub.workdir, ctx.tests, sandbox_mode, None, "short", freeze_before
     )
     out = Outcome(
         pseudo,
@@ -157,6 +160,7 @@ async def process_submission(
             tests_dir=ctx.tests,
             sandbox_mode=sandbox_mode,
             budget_usd=cap,
+            freeze_before=freeze_before,
         )
         ledger.add(res.cost_usd)
         output, err = res.output, res.error
@@ -251,7 +255,7 @@ async def main_async(args) -> int:
                 dest = cache / "forks" / name / handle
                 sha = shallow_clone(repo, dest)
                 if sha:
-                    subs.append(Submission(ctx.exercise, handle, repo, sha, dest))
+                    subs.append(Submission(ctx.exercise, handle, repo, sha, dest, commit_date(dest)))
             fps = {s.handle: fingerprint(s.workdir, ctx.template) for s in subs}
             sim = similar_pairs(fps, PLAGIARISM_THRESHOLD)
             for s in subs:
@@ -265,6 +269,7 @@ async def main_async(args) -> int:
                     ledger=ledger,
                     plagiarism=plag,
                     pseudo=pseudo,
+                    freeze_deps=args.freeze_deps,
                 )
                 mapping.append((pseudo, s.handle, s.repo_full, s.sha))
                 fh.write(json.dumps(_public_record(o), ensure_ascii=False) + "\n")
@@ -304,6 +309,11 @@ def parse_args(argv=None):
         help="Solo tests y escáneres, sin llamar al modelo",
     )
     ap.add_argument("--sandbox", choices=["static", "compose"], default="static")
+    ap.add_argument(
+        "--freeze-deps",
+        action="store_true",
+        help="Limitar dependencias sin fijar a lo publicado antes del commit (replay histórico)",
+    )
     ap.add_argument("--test-suite", default=str(TEST_SUITE_DIR))
     ap.add_argument("--out", default=str(REPO_ROOT / "out"))
     ap.add_argument("--max-run-usd", type=float, default=MAX_USD_PER_RUN)

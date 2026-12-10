@@ -20,9 +20,9 @@ on:
         required: false
         default: "0"
       sandbox:
-        description: "static (no network) or compose (starts the student's stack)"
+        description: "compose (Docker-in-Docker per submission) or static (no network)"
         required: false
-        default: "static"
+        default: "compose"
 
 permissions:
   contents: read
@@ -74,12 +74,17 @@ jobs:
           SANDBOX: ${{ inputs.sandbox }}
         run: |
           EX_ARGS=()
-          if [ -n "$EXERCISE" ]; then EX_ARGS=(--exercise "$EXERCISE"); fi
+          AGENT_ARGS=()
+          # The runner cannot reach the course cluster's model; without an API key the run
+          # covers the deterministic layers only (sandbox, scanners, triage inputs).
+          if [ -z "$ANTHROPIC_API_KEY" ]; then AGENT_ARGS=(--no-agent); fi
           if [ "$MODE" = "run" ]; then
-            python -m feedback.run "${EX_ARGS[@]}" --limit "$LIMIT" --sandbox "$SANDBOX"
+            if [ -n "$EXERCISE" ]; then EX_ARGS=(--exercise "$EXERCISE"); fi
+            python -m feedback.run "${EX_ARGS[@]}" "${AGENT_ARGS[@]}" --limit "$LIMIT" --sandbox "$SANDBOX"
           else
             if [ -n "$EXERCISE" ]; then EX_ARGS=(--exercises "$EXERCISE"); fi
-            python -m evals.run_evals "${EX_ARGS[@]}" --limit "$LIMIT" --sandbox "$SANDBOX"
+            python -m evals.run_evals "${EX_ARGS[@]}" "${AGENT_ARGS[@]}" --limit "$LIMIT" \
+              --sandbox "$SANDBOX" --agent-per-exercise 4
           fi
 
       # Artifacts of a public repo can be downloaded by any signed-in GitHub user. Feedback texts,

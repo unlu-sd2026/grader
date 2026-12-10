@@ -44,6 +44,27 @@ RUN mv /usr/local/bin/kubeconform /usr/local/bin/kubeconform-real \
     > /usr/local/bin/kubeconform \
  && chmod +x /usr/local/bin/kubeconform
 
+# Docker CLI + compose plugin: in compose mode the hidden tests call `docker compose` and
+# `docker build`. They talk to a per-submission docker:dind daemon (DOCKER_HOST), never to the host.
+ARG DOCKER_CLI_VERSION=27.5.1
+ARG COMPOSE_VERSION=v2.32.4
+RUN python - <<'EOF'
+import io, os, tarfile, urllib.request
+arch = {"amd64": "x86_64", "arm64": "aarch64"}[os.environ.get("TARGETARCH") or "amd64"]
+v = os.environ["DOCKER_CLI_VERSION"]
+data = urllib.request.urlopen(f"https://download.docker.com/linux/static/stable/{arch}/docker-{v}.tgz").read()
+with tarfile.open(fileobj=io.BytesIO(data)) as t:
+    member = t.getmember("docker/docker")
+    member.name = "docker"
+    t.extract(member, "/usr/local/bin")
+os.makedirs("/usr/local/lib/docker/cli-plugins", exist_ok=True)
+dst = "/usr/local/lib/docker/cli-plugins/docker-compose"
+urllib.request.urlretrieve(
+    f"https://github.com/docker/compose/releases/download/{os.environ['COMPOSE_VERSION']}/docker-compose-linux-{arch}", dst
+)
+os.chmod(dst, 0o755)
+EOF
+
 RUN pip install --no-cache-dir pytest==8.3.4 pyyaml==6.0.2 requests==2.32.3
 
 USER 65534:65534

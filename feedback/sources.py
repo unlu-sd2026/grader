@@ -32,6 +32,7 @@ class Submission:
     repo_full: str
     sha: str | None
     workdir: Path  # local clone
+    commit_date: str | None = None  # ISO 8601, HEAD of the fork
 
 
 def load_exercises() -> dict[str, Exercise]:
@@ -84,7 +85,8 @@ def list_fork_owners(exercise: Exercise) -> list[tuple[str, str]]:
 def shallow_clone(repo_full: str, dest: Path) -> str | None:
     """Clones without credentials in the URL (all repos involved are public).
 
-    Returns the HEAD sha, or None if the clone failed.
+    Returns the HEAD sha, or None if the clone failed. The HEAD commit date is available
+    afterwards through commit_date(dest).
     """
     if dest.exists():
         shutil.rmtree(dest)
@@ -112,9 +114,24 @@ def shallow_clone(repo_full: str, dest: Path) -> str | None:
     sha = subprocess.run(
         ["git", "-C", str(dest), "rev-parse", "HEAD"], capture_output=True, text=True
     ).stdout.strip()
-    # Drop .git so the agent and the sandbox only see the working tree.
+    date = subprocess.run(
+        ["git", "-C", str(dest), "log", "-1", "--format=%cI"], capture_output=True, text=True
+    ).stdout.strip()
+    # Drop .git so the agent and the sandbox only see the working tree. The commit date is
+    # kept next to the clone (not inside it), for --freeze-deps.
     shutil.rmtree(dest / ".git", ignore_errors=True)
+    if date:
+        _date_file(dest).write_text(date)
     return sha or None
+
+
+def _date_file(dest: Path) -> Path:
+    return dest.parent / f".{dest.name}.commit-date"
+
+
+def commit_date(dest: Path) -> str | None:
+    f = _date_file(dest)
+    return f.read_text().strip() if f.exists() else None
 
 
 def template_dir(exercise: Exercise, cache: Path) -> Path:

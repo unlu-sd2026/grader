@@ -234,11 +234,16 @@ class CostLedger:
 # ── 6. Plagiarism (cross-fork similarity of changed files) ───────────────
 
 
+FINGERPRINT_SUFFIXES = {".py", ".proto", ".js", ".ts", ".go", ".java", ".sh", ".sql"}
+
+
 def fingerprint(student_dir: Path, template_dir: Path) -> str:
     parts = []
     for p in iter_text_files(student_dir):
         rel = p.relative_to(student_dir)
-        if p.suffix == ".md" or p.name.startswith("README"):
+        # Only code and Dockerfiles. Manifests (YAML, Terraform, compose) are near-identical
+        # across correct submissions by nature and produced mostly false positives (2026 data).
+        if p.suffix not in FINGERPRINT_SUFFIXES and p.name != "Dockerfile":
             continue
         text = p.read_text(errors="ignore")
         tpl = template_dir / rel
