@@ -27,7 +27,7 @@ def _salt() -> bytes:
 
 def pseudonym(handle: str) -> str:
     digest = hmac.new(_salt(), handle.lower().encode(), hashlib.sha256).hexdigest()
-    return f"alumno-{digest[:8]}"
+    return f"student-{digest[:8]}"
 
 
 if __name__ == "__main__":

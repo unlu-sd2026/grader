@@ -33,7 +33,7 @@
  },
  "real": [
   {
-   "pseudo": "alumno-12f59571",
+   "pseudo": "student-12f59571",
    "exercise": "exercise-04-kubernetes",
    "tests": {
     "passed": 9,
@@ -59,7 +59,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-def3be04",
+   "pseudo": "student-def3be04",
    "exercise": "exercise-04-kubernetes",
    "tests": {
     "passed": 9,
@@ -85,7 +85,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-38dcf7be",
+   "pseudo": "student-38dcf7be",
    "exercise": "exercise-04-kubernetes",
    "tests": {
     "passed": 9,
@@ -111,7 +111,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-2f03e5d9",
+   "pseudo": "student-2f03e5d9",
    "exercise": "exercise-04-kubernetes",
    "tests": {
     "passed": 1,
@@ -137,7 +137,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-def3be04",
+   "pseudo": "student-def3be04",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -163,7 +163,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-12f59571",
+   "pseudo": "student-12f59571",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -189,7 +189,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-38dcf7be",
+   "pseudo": "student-38dcf7be",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -215,7 +215,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-71835a39",
+   "pseudo": "student-71835a39",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -241,7 +241,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-2f03e5d9",
+   "pseudo": "student-2f03e5d9",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -267,7 +267,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-de162205",
+   "pseudo": "student-de162205",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -293,7 +293,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-2cd1a2a7",
+   "pseudo": "student-2cd1a2a7",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -319,7 +319,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-56fa559f",
+   "pseudo": "student-56fa559f",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -345,7 +345,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-3f4920b6",
+   "pseudo": "student-3f4920b6",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -371,7 +371,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-2f2b1a71",
+   "pseudo": "student-2f2b1a71",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -397,7 +397,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-3e6bc6da",
+   "pseudo": "student-3e6bc6da",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -423,7 +423,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-11319311",
+   "pseudo": "student-11319311",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -449,7 +449,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-d5024e6e",
+   "pseudo": "student-d5024e6e",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -475,7 +475,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-c31b148d",
+   "pseudo": "student-c31b148d",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -501,7 +501,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-05416189",
+   "pseudo": "student-05416189",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -527,7 +527,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-502424a2",
+   "pseudo": "student-502424a2",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -553,7 +553,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-512c66e9",
+   "pseudo": "student-512c66e9",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -579,7 +579,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-d7362311",
+   "pseudo": "student-d7362311",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -605,7 +605,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-c8df8ba6",
+   "pseudo": "student-c8df8ba6",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -631,7 +631,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-fc481a66",
+   "pseudo": "student-fc481a66",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -657,7 +657,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-53f5b01d",
+   "pseudo": "student-53f5b01d",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -683,7 +683,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-5d310d6c",
+   "pseudo": "student-5d310d6c",
    "exercise": "exercise-06-cicd",
    "tests": {
     "passed": 6,
@@ -709,7 +709,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-def3be04",
+   "pseudo": "student-def3be04",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -735,7 +735,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-12f59571",
+   "pseudo": "student-12f59571",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -761,7 +761,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-38dcf7be",
+   "pseudo": "student-38dcf7be",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -787,7 +787,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-05416189",
+   "pseudo": "student-05416189",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -813,7 +813,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-56fa559f",
+   "pseudo": "student-56fa559f",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -839,7 +839,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-11319311",
+   "pseudo": "student-11319311",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -865,7 +865,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-71835a39",
+   "pseudo": "student-71835a39",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -891,7 +891,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-512c66e9",
+   "pseudo": "student-512c66e9",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -917,7 +917,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-2f03e5d9",
+   "pseudo": "student-2f03e5d9",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -943,7 +943,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-502424a2",
+   "pseudo": "student-502424a2",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -969,7 +969,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-3f4920b6",
+   "pseudo": "student-3f4920b6",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -995,7 +995,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-de162205",
+   "pseudo": "student-de162205",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -1021,7 +1021,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-3e6bc6da",
+   "pseudo": "student-3e6bc6da",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -1047,7 +1047,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-53f5b01d",
+   "pseudo": "student-53f5b01d",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -1073,7 +1073,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-d5024e6e",
+   "pseudo": "student-d5024e6e",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -1099,7 +1099,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-fc481a66",
+   "pseudo": "student-fc481a66",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -1125,7 +1125,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-5d310d6c",
+   "pseudo": "student-5d310d6c",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -1151,7 +1151,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-2f2b1a71",
+   "pseudo": "student-2f2b1a71",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -1177,7 +1177,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-2cd1a2a7",
+   "pseudo": "student-2cd1a2a7",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -1203,7 +1203,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-d7362311",
+   "pseudo": "student-d7362311",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -1229,7 +1229,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-c31b148d",
+   "pseudo": "student-c31b148d",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -1255,7 +1255,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-c8df8ba6",
+   "pseudo": "student-c8df8ba6",
    "exercise": "exercise-07-hpa",
    "tests": {
     "passed": 6,
@@ -1281,7 +1281,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-def3be04",
+   "pseudo": "student-def3be04",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1307,7 +1307,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-38dcf7be",
+   "pseudo": "student-38dcf7be",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1333,7 +1333,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-56fa559f",
+   "pseudo": "student-56fa559f",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1359,7 +1359,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-3f4920b6",
+   "pseudo": "student-3f4920b6",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 11,
@@ -1385,7 +1385,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-502424a2",
+   "pseudo": "student-502424a2",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1411,7 +1411,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-fc481a66",
+   "pseudo": "student-fc481a66",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1437,7 +1437,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-512c66e9",
+   "pseudo": "student-512c66e9",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1463,7 +1463,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-2f2b1a71",
+   "pseudo": "student-2f2b1a71",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1491,7 +1491,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-71835a39",
+   "pseudo": "student-71835a39",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1517,7 +1517,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-11319311",
+   "pseudo": "student-11319311",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1543,7 +1543,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-53f5b01d",
+   "pseudo": "student-53f5b01d",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1569,7 +1569,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-de162205",
+   "pseudo": "student-de162205",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1595,7 +1595,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-3e6bc6da",
+   "pseudo": "student-3e6bc6da",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1621,7 +1621,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-05416189",
+   "pseudo": "student-05416189",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1647,7 +1647,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-2cd1a2a7",
+   "pseudo": "student-2cd1a2a7",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1673,7 +1673,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-5d310d6c",
+   "pseudo": "student-5d310d6c",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1699,7 +1699,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-2f03e5d9",
+   "pseudo": "student-2f03e5d9",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1725,7 +1725,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-c8df8ba6",
+   "pseudo": "student-c8df8ba6",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1751,7 +1751,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-d7362311",
+   "pseudo": "student-d7362311",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,
@@ -1777,7 +1777,7 @@
    "turns": null
   },
   {
-   "pseudo": "alumno-c31b148d",
+   "pseudo": "student-c31b148d",
    "exercise": "exercise-10-gke",
    "tests": {
     "passed": 12,

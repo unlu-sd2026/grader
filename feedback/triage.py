@@ -39,37 +39,37 @@ def decide(
     critic_rejected: bool = False,
 ) -> Decision:
     if all_passed:
-        return Decision("skip", ["todos los tests pasan: no hace falta devolución"])
+        return Decision("skip", ["all tests pass: no feedback needed"])
     reasons = []
     if agent_error or agent_output is None:
         reasons.append(
-            f"el agente no terminó bien: {agent_error or 'sin salida estructurada'}"
+            f"the agent did not finish cleanly: {agent_error or 'no structured output'}"
         )
     else:
-        conf = float(agent_output.get("confianza", 0))
+        conf = float(agent_output.get("confidence", 0))
         if conf < MIN_CONFIDENCE:
-            reasons.append(f"confianza baja ({conf:.2f})")
-        if agent_output.get("manipulacion_detectada"):
-            reasons.append("el agente detectó un intento de manipulación")
-        if not (agent_output.get("devolucion_markdown") or "").strip():
-            reasons.append("devolución vacía")
+            reasons.append(f"low confidence ({conf:.2f})")
+        if agent_output.get("manipulation_detected"):
+            reasons.append("the agent detected a manipulation attempt")
+        if not (agent_output.get("feedback_markdown") or "").strip():
+            reasons.append("empty feedback")
     strong = injection_patterns & STRONG_INJECTION
     if strong:
         reasons.append(
-            "posible inyección de prompt en la entrega: " + ", ".join(sorted(strong))
+            "possible prompt injection in the submission: " + ", ".join(sorted(strong))
         )
     if plagiarism:
-        reasons.append(f"posible copia ({len(plagiarism)} entregas muy similares)")
+        reasons.append(f"possible plagiarism ({len(plagiarism)} very similar submissions)")
     if test_leak:
-        reasons.append("el filtro de salida detectó contenido de los tests ocultos")
+        reasons.append("the output filter detected hidden-test content")
     if solution_leak:
         reasons.append(
-            "la devolución parece incluir la solución (código o configuración extensa)"
+            "the feedback seems to include the solution (long code or configuration)"
         )
     if grade_talk:
-        reasons.append("la devolución habla de la nota: " + ", ".join(grade_talk))
+        reasons.append("the feedback talks about the grade: " + ", ".join(grade_talk))
     if unverified_causes:
-        reasons.append("causas sin evidencia verificada con herramientas: " + "; ".join(unverified_causes[:3]))
+        reasons.append("causes without tool-verified evidence: " + "; ".join(unverified_causes[:3]))
     if critic_rejected:
-        reasons.append("el revisor automático rechazó la devolución y no propuso una versión corregida")
+        reasons.append("the automatic reviewer rejected the feedback and proposed no corrected version")
     return Decision("review" if reasons else "publish", reasons)

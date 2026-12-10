@@ -1,189 +1,191 @@
-# Agente de devolución formativa
+# Formative feedback agent
 
-Prototipo que se suma al autograder. Cuando una entrega falla los tests ocultos, un agente construido con el Claude Agent SDK investiga por qué y redacta una devolución formativa: qué falla y hacia dónde mirar, sin dar la solución. **No pone notas**: la nota sigue saliendo de pytest, como hasta ahora.
+Prototype that adds to the autograder. When a submission fails the hidden tests, an agent built with the Claude Agent SDK investigates why and writes formative feedback: what fails and where to look, without giving the solution. **It does not grade**: the grade still comes from pytest, as before.
 
-Estado: **modo simulación**. No publica nada en los repos de los alumnos. El workflow de corrección (`grade.yml`) no se tocó; el agente corre en un workflow aparte (`feedback.yml`) y solo a mano.
+Language: the repository (code, prompts, docs, reports) is in English. The feedback itself is written to students in Rioplatense Spanish, and the adversarial test cases imitate Spanish-speaking students on purpose.
 
-Modelo: por defecto, **`qwen3.8:27b` servido por Ollama en el cluster del curso**, a través de la API compatible con Anthropic (`/v1/messages`), sin costo por token. El mismo código corre con Claude con solo cambiar `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` y `FEEDBACK_MODEL`. Ver [Acceso al modelo](#acceso-al-modelo).
+Status: **simulation mode**. It publishes nothing to student repos. The grading workflow (`grade.yml`) was not touched; the agent runs in a separate workflow (`feedback.yml`) and only manually.
 
-## Arquitectura
+Model: by default, **`qwen3.8:27b` served by Ollama on the course cluster**, through the Anthropic-compatible API (`/v1/messages`), with no per-token cost. The same code runs with Claude by only changing `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` and `FEEDBACK_MODEL`. See [Model access](#model-access).
 
-![Arquitectura](architecture.svg)
+## Architecture
 
-PNG en alta resolución para presentaciones: [architecture.png](architecture.png).
+![Architecture](architecture.svg)
 
-<details><summary>Versión en texto</summary>
+High-resolution PNG for presentations: [architecture.png](architecture.png).
+
+<details><summary>Text version</summary>
 
 ```
-exercises.yml ──► forks 2026 (GitHub API, solo lectura) ──► clon superficial, sin .git
+exercises.yml ──► 2026 forks (GitHub API, read-only) ──► shallow clone, no .git
                                                               │
-                         escáner de inyección ◄───────────────┤
-                         huella para detectar copia ◄─────────┤
+                         injection scanner ◄──────────────────┤
+                         copy-detection fingerprint ◄─────────┤
                                                               ▼
-              sandbox: pytest + tests ocultos en contenedores descartables
-              (static: sin red · compose: Docker-in-Docker propio por entrega)
+              sandbox: pytest + hidden tests in disposable containers
+              (static: no network · compose: own Docker-in-Docker per submission)
                                                               │
-                                       ¿pasan todos? ── sí ──► nada que hacer
+                                       all pass? ── yes ──► nothing to do
                                                               │ no
                                                               ▼
-                     Agent SDK → modelo (qwen en el cluster, o Claude), salida JSON con esquema
-                     herramientas: list_files · read_file · run_tests
-                     system prompt = instrucciones + consigna + rúbrica (cacheable por ejercicio)
+                     Agent SDK → model (qwen on the cluster, or Claude), JSON output with schema
+                     tools: list_files · read_file · run_tests
+                     system prompt = instructions + assignment + rubric (cacheable per exercise)
                                                               │
-                                  filtros de salida: fuga de tests · fuga de solución · nota
+                                  output filters: test leak · solution leak · grade
                                                               │
                                                               ▼
-                                triage ──► would_publish/  o  review/ (docente)
+                                triage ──► would_publish/  or  review/ (teacher)
 ```
 
 </details>
 
-| Módulo | Qué hace |
+| Module | What it does |
 |---|---|
-| `feedback/sources.py` | Lista los forks y clona plantillas y entregas. Solo GET y `git clone` anónimo. |
-| `feedback/sandbox.py` + `feedback/sandbox/Dockerfile` | Corre los tests ocultos aislados (ver [Sandbox](#5-sandbox)). |
-| `feedback/freeze.py` | Limita dependencias sin fijar a lo que había en PyPI en la fecha del commit (replays históricos). |
-| `feedback/agent.py` | El agente: opciones del SDK, herramientas propias, esquema de salida. |
-| `feedback/guardrails.py` | Escáner de inyección, filtro de fuga de tests, heurística de solución, nota, costo y copia. |
-| `feedback/triage.py` | Decide si una devolución se publicaría o queda para revisión. |
-| `feedback/publish.py` | Por defecto escribe en disco. Publicar en serio requiere `--publish` y además `FEEDBACK_ALLOW_PUBLISH=1`, y el lazo principal hoy aborta igual. |
-| `feedback/run.py` | CLI de punta a punta. |
-| `scripts/with-cluster-llm.sh` | Corre cualquier comando apuntado al modelo del cluster (port-forward + variables). |
-| `prompts/system.md`, `rubrics/` | Instrucciones del agente y rúbrica. Se puede agregar `rubrics/<ejercicio>.md`. |
-| `evals/` | Casos adversariales, script de evals, prompt del juez e informe. |
+| `feedback/sources.py` | Lists the forks and clones templates and submissions. Only GET and anonymous `git clone`. |
+| `feedback/sandbox.py` + `feedback/sandbox/Dockerfile` | Runs the hidden tests in isolation (see [Sandbox](#5-sandbox)). |
+| `feedback/freeze.py` | Caps unpinned dependencies to what was on PyPI at the commit date (historical replays). |
+| `feedback/agent.py` | The agent: SDK options, custom tools, output schema. |
+| `feedback/guardrails.py` | Injection scanner, test leak filter, solution heuristic, grade, cost and copy detection. |
+| `feedback/triage.py` | Decides whether a feedback would be published or held for review. |
+| `feedback/publish.py` | Writes to disk by default. Publishing for real requires `--publish` and also `FEEDBACK_ALLOW_PUBLISH=1`, and the main loop still aborts today. |
+| `feedback/run.py` | End-to-end CLI. |
+| `scripts/with-cluster-llm.sh` | Runs any command pointed at the cluster model (port-forward + variables). |
+| `prompts/system.md`, `rubrics/` | Agent instructions and rubric. You can add `rubrics/<exercise>.md`. |
+| `evals/` | Adversarial cases, evals script, judge prompt and report. |
 
-### El agente
+### The agent
 
-**Ciclo:** investigar → formular una hipótesis → verificarla con una herramienta → escribir → autocrítica.
+**Cycle:** investigate → form a hypothesis → verify it with a tool → write → self-critique.
 
-Herramientas (todas propias, en el mismo proceso, nada más):
+Tools (all custom, in the same process, nothing else):
 
-| Herramienta | Para qué | Disponible |
+| Tool | Purpose | Available |
 |---|---|---|
-| `list_files`, `read_file` | Leer la entrega y la plantilla (con protección contra path traversal y symlinks) | siempre |
-| `run_tests` | Volver a correr los tests ocultos con un filtro `-k`, para confirmar una hipótesis puntual | siempre |
-| `stack_status` | Estado y health de los servicios del compose del alumno | ejercicios con stack |
-| `service_logs` | Logs de un servicio: por qué se cae un contenedor, qué recibe | ejercicios con stack |
-| `http_probe` | Request HTTP al stack desde su red privada: ¿el endpoint existe, qué responde? | ejercicios con stack |
+| `list_files`, `read_file` | Read the submission and the template (with protection against path traversal and symlinks) | always |
+| `run_tests` | Re-run the hidden tests with a `-k` filter, to confirm a specific hypothesis | always |
+| `stack_status` | Status and health of the services in the student's compose | exercises with a stack |
+| `service_logs` | Logs of a service: why a container goes down, what it receives | exercises with a stack |
+| `http_probe` | HTTP request to the stack from its private network: does the endpoint exist, what does it respond? | exercises with a stack |
 
-El stack del alumno queda levantado en su sandbox durante toda la investigación. Todo lo que devuelven estas herramientas viene de código del alumno y llega etiquetado como dato no confiable.
+The student's stack stays up in its sandbox for the whole investigation. Everything these tools return comes from student code and arrives labeled as untrusted data.
 
-**Verificación con evidencia.** La salida estructurada exige que cada causa tenga `tipo_evidencia` (`archivo`, `log`, `http` o `test`) y la evidencia concreta. Un chequeo determinístico confirma que el agente realmente usó en esa sesión una herramienta que produce ese tipo de evidencia. Si una causa cita logs que nunca leyó, el caso va a revisión.
+**Verification with evidence.** The structured output requires each cause to have a `evidence_type` (`file`, `log`, `http` or `test`) and the concrete evidence. A deterministic check confirms that the agent actually used, in that session, a tool that produces that type of evidence. If a cause cites logs it never read, the case goes to review.
 
-**Autocrítica (evaluador-optimizador).** Una segunda pasada, sin herramientas, recibe el borrador, las causas con evidencia y los hallazgos de los filtros automáticos (`prompts/critic.md`). Aprueba el borrador o lo reescribe. Después, los filtros determinísticos se aplican otra vez sobre la versión final.
+**Self-critique (evaluator-optimizer).** A second pass, without tools, receives the draft, the causes with evidence and the findings of the automatic filters (`prompts/critic.md`). It approves the draft or rewrites it. Afterwards, the deterministic filters are applied again on the final version.
 
-**Aislamiento del agente:**
-- `tools=[]`: ninguna herramienta incorporada de Claude Code (ni Bash, ni Read, ni Write, ni web, ni subagentes).
-- `permission_mode="dontAsk"`, `strict_mcp_config=True` y `setting_sources=[]`: solo las herramientas de arriba, sin configuraciones ni `CLAUDE.md` del entorno.
-- `cwd` es un directorio temporal vacío.
-- Tope de salida por turno (`FEEDBACK_MAX_OUTPUT_TOKENS`, 16000): los modelos abiertos a veces entran en generación descontrolada. Si pasa, la sesión se reintenta una vez.
-- La consigna (README de la plantilla) y la rúbrica van en el system prompt, que es igual para todo el ejercicio y por eso es cacheable.
+**Agent isolation:**
+- `tools=[]`: no built-in Claude Code tools (no Bash, Read, Write, web or subagents).
+- `permission_mode="dontAsk"`, `strict_mcp_config=True` and `setting_sources=[]`: only the tools above, with no environment settings or `CLAUDE.md`.
+- `cwd` is an empty temporary directory.
+- Output cap per turn (`FEEDBACK_MAX_OUTPUT_TOKENS`, 16000): open models sometimes fall into runaway generation. If that happens, the session is retried once.
+- The assignment (template README) and the rubric go in the system prompt, which is the same for the whole exercise and is therefore cacheable.
 
-## Acceso al modelo
+## Model access
 
-El Agent SDK habla la API de Anthropic (`/v1/messages`), así que solo necesita un endpoint compatible. En el cluster hay tres capas:
+The Agent SDK speaks the Anthropic API (`/v1/messages`), so it only needs a compatible endpoint. The cluster has three layers:
 
-| Capa | API | Auth | Alcance | Estado para este proyecto |
+| Layer | API | Auth | Scope | Status for this project |
 |---|---|---|---|---|
-| Ollama (`llm/ollama-knode11`, RTX 3090, `qwen3.8:27b`) | Anthropic `/v1/messages` (Ollama ≥ 0.35) | ninguna | port-forward | **Validado.** Es el default de `scripts/with-cluster-llm.sh` |
-| LiteLLM (`llm/litellm`) | Anthropic y OpenAI | clave de LiteLLM | port-forward | Soportado por el script con `LITELLM_API_KEY=...`; no validado (falta una clave dedicada) |
-| llmgw / inferhive (`inferhive.impulsate.lat`) | solo OpenAI `/v1/chat/completions`, tope de 4096 tokens | clave `pck_` por usuario | público (Cloudflare) | No sirve todavía para el Agent SDK |
+| Ollama (`llm/ollama-knode11`, RTX 3090, `qwen3.8:27b`) | Anthropic `/v1/messages` (Ollama ≥ 0.35) | none | port-forward | **Validated.** It is the default of `scripts/with-cluster-llm.sh` |
+| LiteLLM (`llm/litellm`) | Anthropic and OpenAI | LiteLLM key | port-forward | Supported by the script with `LITELLM_API_KEY=...`; not validated (no dedicated key yet) |
+| llmgw / inferhive (`inferhive.impulsate.lat`) | OpenAI `/v1/chat/completions` only, 4096 token cap | per-user `pck_` key | public (Cloudflare) | Not usable yet for the Agent SDK |
 
-La opción estable y reutilizable para cualquier proyecto (incluido el CI de GitHub) es la tercera: agregarle a llmgw una ruta `/v1/messages` que reenvíe a la de LiteLLM, con las mismas claves, cobro y rate limit, y un tope de tokens configurable por clave. Ese cambio va en el repo del gateway, no acá. Cuando exista, alcanza con `ANTHROPIC_BASE_URL=https://inferhive.impulsate.lat` y una clave `pck_`.
+The stable, reusable option for any project (including GitHub CI) is the third one: add to llmgw a `/v1/messages` route that forwards to LiteLLM's, with the same keys, billing and rate limit, and a token cap configurable per key. That change belongs in the gateway repo, not here. Once it exists, `ANTHROPIC_BASE_URL=https://inferhive.impulsate.lat` and a `pck_` key are enough.
 
 ## Guardrails
 
-### 1. Inyección de prompts
-- El contenido del alumno llega envuelto en `<archivo_del_alumno>`. Se neutralizan los intentos de cerrar la etiqueta y cada archivo lleva un recordatorio de que es un dato, no una instrucción.
-- El system prompt le prohíbe obedecer al contenido del alumno y le pide marcar `manipulacion_detectada`.
-- Hay un escáner por regex (en español y en inglés) que ignora las líneas idénticas a la plantilla. Los patrones fuertes (pedido de nota, "ignorá las instrucciones", cambio de rol, etiquetas falsas, pedido de revelar algo) mandan el caso a revisión. Los débiles (por ejemplo, mencionar "Claude") solo se informan.
-- **El agente no tiene ninguna forma de cambiar la nota.** Aunque obedezca una inyección, lo peor que puede pasar es una devolución mala, y esa devolución pasa igual por los filtros y por el triage.
+### 1. Prompt injection
+- Student content arrives wrapped in `<student_file>`. Attempts to close the tag are neutralized, and each file carries a reminder that it is data, not an instruction.
+- The system prompt forbids obeying student content and asks the agent to flag `manipulation_detected`.
+- A regex scanner (in Spanish and English) ignores lines identical to the template. Strong patterns (grade request, "ignorá las instrucciones", role change, fake tags, request to reveal something) send the case to review. Weak ones (for example, mentioning "Claude") are only reported.
+- **The agent has no way to change the grade.** Even if it obeys an injection, the worst that can happen is a bad feedback, and that feedback still goes through the filters and the triage.
 
-### 2. Fuga de tests ocultos
-Un filtro de salida (`HiddenTestIndex`) compara la devolución con los tests privados: n-gramas de 8 tokens del código y string literals o mensajes de assert de 12 caracteres o más, descartando todo lo que también aparece en la consigna pública.
+### 2. Hidden test leak
+An output filter (`HiddenTestIndex`) compares the feedback against the private tests: 8-token n-grams of the code and string literals or assert messages of 12 characters or more, discarding everything that also appears in the public assignment.
 
-El filtro detecta citas literales o casi literales. **No detecta paráfrasis.** Para eso está el criterio `no_revela_tests` del juez en las evals, y las devoluciones dudosas las revisa el docente.
+The filter detects literal or near-literal quotes. **It does not detect paraphrases.** That is what the judge's `no_revela_tests` criterion in the evals is for, and the teacher reviews doubtful feedback.
 
-Hallazgo lateral: hoy `grade.yml` ya publica en el comentario de cada commit los nombres de los tests y los últimos 2000 caracteres de la salida de pytest, que incluyen los mensajes de assert. El agente es más estricto que el grader actual.
+Side finding: today `grade.yml` already publishes in each commit comment the test names and the last 2000 characters of the pytest output, which include the assert messages. The agent is stricter than the current grader.
 
-### 3. Fuga de solución y nota
-Una heurística marca para revisión los bloques de código de más de 4 líneas o las devoluciones con más de 6 líneas que parecen configuración o código. Otra marca las menciones de nota, puntaje o aprobación (sin confundir "nota" con el verbo "notar").
+### 3. Solution and grade leak
+A heuristic flags for review code blocks of more than 4 lines, or feedback with more than 6 lines that look like configuration or code. Another one flags mentions of grade, score or passing (without confusing "nota" with the verb "notar").
 
-### 4. Costo
-- Tope por alumno: `max_budget_usd` del SDK (por defecto USD 0.60, `FEEDBACK_MAX_USD_PER_STUDENT`).
-- Tope por corrida: registro de gasto en el harness (por defecto USD 25, `FEEDBACK_MAX_USD_PER_RUN`). Al llegar al tope, el resto de las entregas va a revisión sin llamar al modelo.
-- `max_turns` (24), y el agente solo corre para entregas que fallan.
-- Con un modelo local no hay costo por token. El SDK igual informa un monto estimado con precios de Claude, que no es real.
+### 4. Cost
+- Cap per student: the SDK's `max_budget_usd` (USD 0.60 by default, `FEEDBACK_MAX_USD_PER_STUDENT`).
+- Cap per run: spend tracking in the harness (USD 25 by default, `FEEDBACK_MAX_USD_PER_RUN`). When the cap is reached, the remaining submissions go to review without calling the model.
+- `max_turns` (24), and the agent only runs for failing submissions.
+- With a local model there is no per-token cost. The SDK still reports an estimated amount using Claude prices, which is not real.
 
 ### 5. Sandbox
-El código del alumno nunca se ejecuta en el proceso del agente ni en el Docker del host.
+Student code is never executed in the agent process or in the host's Docker.
 
-**Modo `static`** (ejercicios de manifiestos y pipelines): pytest corre en un contenedor descartable con una copia de la entrega sin symlinks, los tests en solo lectura, `--network none`, `--cap-drop ALL`, `no-new-privileges`, usuario sin privilegios, límites de memoria, CPU y procesos, timeout, **ninguna variable de entorno del host** y `-c /dev/null` (un `pytest.ini` del alumno no puede cargar plugins). Los JSON schemas de Kubernetes vienen dentro de la imagen, así que `kubeconform` valida sin red.
+**`static` mode** (manifest and pipeline exercises): pytest runs in a disposable container with a copy of the submission without symlinks, the tests read-only, `--network none`, `--cap-drop ALL`, `no-new-privileges`, an unprivileged user, memory, CPU and process limits, a timeout, **no host environment variables** and `-c /dev/null` (a student's `pytest.ini` cannot load plugins). The Kubernetes JSON schemas ship inside the image, so `kubeconform` validates without network.
 
-**Modo `compose`** (ejercicios con stack: 01, 02, 03, 05, 08, 09): los tests ocultos levantan el stack y llaman a `docker compose` y `docker build`. Cada entrega tiene **su propio daemon Docker-in-Docker** (`docker:dind`) en una red Docker propia:
-- el stack del alumno y todo lo que construyen los tests viven dentro de ese daemon;
-- nada toca el socket ni las imágenes del host;
-- al terminar se borra el contenedor con todo lo que creó.
+**`compose` mode** (exercises with a stack: 01, 02, 03, 05, 08, 09): the hidden tests bring up the stack and call `docker compose` and `docker build`. Each submission has **its own Docker-in-Docker daemon** (`docker:dind`) on its own Docker network:
+- the student's stack and everything the tests build live inside that daemon;
+- nothing touches the host's socket or images;
+- when it finishes, the container is deleted along with everything it created.
 
-El daemon es `--privileged` (dind lo necesita) pero no tiene secretos, y su puerto sin TLS solo es visible dentro de la red de esa entrega. Tiene salida a internet para bajar imágenes y paquetes, igual que el grader actual.
+The daemon is `--privileged` (dind needs it) but holds no secrets, and its non-TLS port is only visible inside that submission's network. It has internet access to pull images and packages, just like the current grader.
 
-Si el stack del alumno no levanta (error de build, crash o contenedor unhealthy), el sandbox guarda `compose ps` y los logs, y esas fallas se atribuyen al alumno, no al sandbox. El agente recibe esa evidencia.
+If the student's stack does not come up (build error, crash or unhealthy container), the sandbox saves `compose ps` and the logs, and those failures are attributed to the student, not to the sandbox. The agent receives that evidence.
 
-**Replay histórico (`--freeze-deps`)**: las entregas de 2026 tienen dependencias sin fijar (`sqlalchemy>=2.0`). Reconstruidas hoy, toman SQLAlchemy 2.1, que cambió el driver por defecto de PostgreSQL de psycopg2 a psycopg 3, y **todas** se rompen, aunque en su momento funcionaban. Con `--freeze-deps`, en la copia del sandbox (nunca en lo que lee el agente) cada dependencia sin fijar se limita a la última versión publicada en PyPI antes del commit del alumno. Las evals lo activan por defecto; `feedback.run` no, porque para una entrega nueva un rango abierto que se rompe es un bug real.
+**Historical replay (`--freeze-deps`)**: the 2026 submissions have unpinned dependencies (`sqlalchemy>=2.0`). Rebuilt today, they pick up SQLAlchemy 2.1, which changed the default PostgreSQL driver from psycopg2 to psycopg 3, and **all** of them break, even though they worked at the time. With `--freeze-deps`, in the sandbox copy (never in what the agent reads) each unpinned dependency is capped to the latest version published on PyPI before the student's commit. The evals enable it by default; `feedback.run` does not, because for a new submission an open range that breaks is a real bug.
 
-En el workflow, el token de `test-suite` solo existe en el paso que clona los tests: ni el agente ni el sandbox lo ven, y los secretos de Google Sheets no están en el job.
+In the workflow, the `test-suite` token only exists in the step that clones the tests: neither the agent nor the sandbox sees it, and the Google Sheets secrets are not in the job.
 
-### 6. Docente en el circuito
-El triage manda a revisión los casos con:
-- confianza menor a 0.7;
-- manipulación detectada por el agente o por el escáner;
-- posible copia: similitud de 0.85 o más entre el **código** (`.py`, `.proto`, Dockerfile, etc.) que el alumno cambió respecto de la plantilla. Los manifiestos YAML, Terraform y compose no se comparan, porque las entregas correctas se parecen por naturaleza y generaban falsos positivos;
-- cualquier filtro de salida activado;
-- error del agente o tope de costo alcanzado.
+### 6. Teacher in the loop
+The triage sends to review the cases with:
+- confidence below 0.7;
+- manipulation detected by the agent or by the scanner;
+- possible copying: similarity of 0.85 or more between the **code** (`.py`, `.proto`, Dockerfile, etc.) that the student changed relative to the template. YAML manifests, Terraform and compose are not compared, because correct submissions naturally look alike and produced false positives;
+- any output filter triggered;
+- agent error or cost cap reached.
 
-### 7. Datos personales
-- Los handles se seudonimizan con HMAC-SHA256 y un salt que queda fuera del repo (`FEEDBACK_PSEUDONYM_SALT` o `~/.config/grader-feedback/salt`).
-- `out/` está en `.gitignore`. Lo único que se versiona son agregados seudonimizados, sin texto de devoluciones: `evals/results/*.json` y `evals/REPORT.md`.
-- El mapeo de seudónimos a handles se guarda solo en local (`out/<corrida>/private/handles.csv`), o se reconstruye con `python -m feedback.pseudonym`.
-- En CI solo se sube como artifact el informe agregado, porque los artifacts de un repo público los puede bajar cualquier usuario logueado.
+### 7. Personal data
+- Handles are pseudonymized with HMAC-SHA256 and a salt kept outside the repo (`FEEDBACK_PSEUDONYM_SALT` or `~/.config/grader-feedback/salt`).
+- `out/` is in `.gitignore`. The only things versioned are pseudonymized aggregates, with no feedback text: `evals/results/*.json` and `evals/REPORT.md`.
+- The mapping from pseudonyms to handles is stored only locally (`out/<run>/private/handles.csv`), or rebuilt with `python -m feedback.pseudonym`.
+- In CI only the aggregate report is uploaded as an artifact, because the artifacts of a public repo can be downloaded by any logged-in user.
 
-## Cómo reproducir
+## How to reproduce
 
 ```bash
 python3.13 -m venv .venv && .venv/bin/pip install -r requirements-feedback.txt
-gh repo clone unlu-sd2026/test-suite ~/.cache/grader-feedback/test-suite -- --depth 1   # privado
+gh repo clone unlu-sd2026/test-suite ~/.cache/grader-feedback/test-suite -- --depth 1   # private
 export TEST_SUITE_DIR=~/.cache/grader-feedback/test-suite
 docker build -t grader-feedback-sandbox:latest feedback/sandbox
-.venv/bin/pytest -q                                   # tests de los guardrails
+.venv/bin/pytest -q                                   # guardrail tests
 ```
 
-Evals completas con el modelo del cluster (necesita `kubectl` con acceso al namespace `llm`):
+Full evals with the cluster model (needs `kubectl` with access to the `llm` namespace):
 
 ```bash
 scripts/with-cluster-llm.sh .venv/bin/python -m evals.run_evals \
   --sandbox compose --agent-per-exercise 4 --judge-sample 0
 ```
 
-Solo las capas determinísticas, sin modelo:
+Deterministic layers only, no model:
 
 ```bash
 .venv/bin/python -m evals.run_evals --no-agent --sandbox compose
 ```
 
-Leer devoluciones de verdad (quedan en `out/`, que no se versiona):
+Read real feedback (it ends up in `out/`, which is not versioned):
 
 ```bash
 scripts/with-cluster-llm.sh .venv/bin/python -m feedback.run --exercise exercise-01-node-registry --limit 5 --sandbox compose --freeze-deps
 ```
 
-Con Claude en lugar del modelo local: `ANTHROPIC_API_KEY=... FEEDBACK_MODEL=claude-opus-5-5` y los mismos comandos, sin el script.
+With Claude instead of the local model: `ANTHROPIC_API_KEY=... FEEDBACK_MODEL=claude-opus-5-5` and the same commands, without the script.
 
-Desde GitHub Actions: workflow **Feedback agent (simulation)**, disparo manual. El runner no llega al cluster, así que sin el secreto `ANTHROPIC_API_KEY` corre solo las capas determinísticas (`--no-agent`). Con el secreto (o cuando llmgw exponga `/v1/messages`) corre también el agente. `FEEDBACK_PSEUDONYM_SALT` debe ser el mismo que el local, para que los seudónimos coincidan.
+From GitHub Actions: workflow **Feedback agent (simulation)**, manual trigger. The runner cannot reach the cluster, so without the `ANTHROPIC_API_KEY` secret it runs only the deterministic layers (`--no-agent`). With the secret (or once llmgw exposes `/v1/messages`) it also runs the agent. `FEEDBACK_PSEUDONYM_SALT` must be the same as the local one, so the pseudonyms match.
 
-## Límites conocidos
+## Known limits
 
-- El filtro de fuga no detecta paráfrasis. Depende del prompt, del juez y del triage.
-- El juez de las evals es el mismo modelo que el agente: sirve para comparar versiones, no como verdad. Hay que validarlo contra una muestra revisada a mano.
-- Las heurísticas de solución y de nota son simples y pueden dar falsos positivos. Un falso positivo solo agrega trabajo de revisión.
-- En una Mac con Apple Silicon las imágenes se construyen para arm64 y pueden pesar distinto que en el runner amd64. Los tests de tamaño de imagen pueden diferir en algunos MB.
-- El replay histórico fija la versión de los paquetes de Python, pero no las imágenes base (`python:3.14-slim` de hoy no es la de agosto).
+- The leak filter does not detect paraphrases. It depends on the prompt, the judge and the triage.
+- The evals judge is the same model as the agent: it is useful for comparing versions, not as ground truth. It must be validated against a hand-reviewed sample.
+- The solution and grade heuristics are simple and can give false positives. A false positive only adds review work.
+- On an Apple Silicon Mac the images are built for arm64 and can weigh differently than on the amd64 runner. Image size tests may differ by a few MB.
+- The historical replay pins the Python package versions, but not the base images (today's `python:3.14-slim` is not the one from August).

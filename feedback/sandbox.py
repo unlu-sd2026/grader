@@ -221,7 +221,7 @@ class Dind:
             time.sleep(1)
         logs = subprocess.run(["docker", "logs", "--tail", "5", self.name], capture_output=True, text=True).stderr
         self.__exit__(None, None, None)
-        raise RuntimeError("el daemon docker:dind del sandbox no arrancó:\n" + logs[-800:])
+        raise RuntimeError("the sandbox docker:dind daemon did not start:\n" + logs[-800:])
 
     def __exit__(self, *exc) -> None:
         subprocess.run(["docker", "rm", "-f", "-v", self.name], capture_output=True, env=_scrubbed_env())
@@ -247,7 +247,7 @@ def self_run(run: TestRun, cmd: list[str]) -> None:
         run.raw_output = (proc.stdout + proc.stderr)[-12000:]
     except subprocess.TimeoutExpired:
         run.timed_out = True
-        run.raw_output = f"TIMEOUT: los tests tardaron más de {SANDBOX_TIMEOUT_S}s"
+        run.raw_output = f"TIMEOUT: tests took longer than {SANDBOX_TIMEOUT_S}s"
 
 
 _COMPOSE_FILES = ("docker-compose.yml", "compose.yml", "compose.yaml")
@@ -327,7 +327,7 @@ class Sandbox:
     def ensure_up(self) -> tuple[bool, str]:
         """Brings the student's stack up (idempotent). Returns (ok, evidence if it failed)."""
         if not self.dind:
-            return False, self.setup_error or "Este ejercicio no tiene stack de compose (modo static)."
+            return False, self.setup_error or "This exercise has no compose stack (static mode)."
         up = self._cli(["compose", "up", "--build", "-d", "--wait", "--wait-timeout", "120"], SANDBOX_TIMEOUT_S)
         if up.returncode == 0:
             return True, ""
@@ -335,22 +335,22 @@ class Sandbox:
         ps = self._cli(["compose", "ps", "-a"], 60).stdout[-1500:]
         logs = self._cli(["compose", "logs", "--no-color", "--tail", "40"], 60).stdout[-4000:]
         return False, (
-            "El stack de docker compose del alumno no levantó.\n"
+            "The student's docker compose stack did not come up.\n"
             f"--- compose up ---\n{up_txt}\n--- compose ps ---\n{ps}\n--- logs ---\n{logs}"
         )
 
     def compose_ps(self) -> str:
         if not self.dind:
-            return "No hay stack vivo (modo static)."
+            return "No live stack (static mode)."
         self.ensure_up()
         r = self._cli(["compose", "ps", "-a", "--format", "table {{.Service}}\t{{.State}}\t{{.Status}}\t{{.Ports}}"], 60)
         return (r.stdout or r.stderr)[-3000:]
 
     def service_logs(self, service: str, tail: int = 80) -> str:
         if not self.dind:
-            return "No hay stack vivo (modo static)."
+            return "No live stack (static mode)."
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", service):
-            return "Nombre de servicio inválido."
+            return "Invalid service name."
         self.ensure_up()
         r = self._cli(["compose", "logs", "--no-color", "--tail", str(max(1, min(tail, 300))), service], 60)
         return (r.stdout + r.stderr)[-6000:]
@@ -358,12 +358,12 @@ class Sandbox:
     def http_probe(self, method: str, path: str, port: int = 8080, body: str = "") -> str:
         """HTTP request to the student's stack, from inside its private network only."""
         if not self.dind:
-            return "No hay stack vivo (modo static)."
+            return "No live stack (static mode)."
         method = method.upper()
         if method not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}:
-            return "Método no permitido."
+            return "Method not allowed."
         if not path.startswith("/") or len(path) > 300 or not (1 <= int(port) <= 65535) or len(body) > 4096:
-            return "Parámetros inválidos (la ruta empieza con /, el body tiene hasta 4 KB)."
+            return "Invalid parameters (the path starts with /, the body is up to 4 KB)."
         self.ensure_up()
         cmd = docker_run_cmd(
             self.work, self.tests, self.out, self.dind.network, None, "short", None,
@@ -379,7 +379,7 @@ class Sandbox:
         junit.unlink(missing_ok=True)
         if self.mode == "compose":
             if not self.dind:
-                run.sandbox_error = self.setup_error or "no se pudo preparar el sandbox"
+                run.sandbox_error = self.setup_error or "could not prepare the sandbox"
                 return run
             ok, evidence = self.ensure_up()
             if not ok:
@@ -394,7 +394,7 @@ class Sandbox:
             for t in run.tests:  # connection errors are a consequence of the stack not starting
                 t.infra = False
         if not run.tests and not run.sandbox_error:
-            run.sandbox_error = "pytest no produjo resultados (¿error de colección o del sandbox?)"
+            run.sandbox_error = "pytest produced no results (collection error or sandbox error?)"
         return run
 
 

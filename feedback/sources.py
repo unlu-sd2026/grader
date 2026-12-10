@@ -138,7 +138,7 @@ def template_dir(exercise: Exercise, cache: Path) -> Path:
     dest = cache / "templates" / exercise.name
     if not dest.exists():
         if shallow_clone(exercise.repo, dest) is None:
-            raise RuntimeError(f"No pude clonar la plantilla {exercise.repo}")
+            raise RuntimeError(f"Could not clone the template {exercise.repo}")
     return dest
 
 
@@ -146,6 +146,6 @@ def hidden_tests_dir(exercise: Exercise, test_suite: Path) -> Path:
     d = test_suite / "exercises" / exercise.test_dir
     if not d.is_dir():
         raise FileNotFoundError(
-            f"No encuentro los tests ocultos en {d}. Cloná unlu-sd2026/test-suite en TEST_SUITE_DIR."
+            f"Hidden tests not found at {d}. Clone unlu-sd2026/test-suite into TEST_SUITE_DIR."
         )
     return d

@@ -101,7 +101,7 @@ def prepare_exercise(ex: Exercise, cache: Path, test_suite: Path) -> ExerciseCon
     assignment = (
         readme.read_text(errors="ignore")
         if readme
-        else "(la plantilla no tiene README)"
+        else "(the template has no README)"
     )
     public = [p.read_text(errors="ignore") for p in iter_text_files(tpl)]
     public.append((REPO_ROOT / "prompts" / "system.md").read_text())
@@ -130,10 +130,10 @@ async def process_submission(
         testrun: TestRun = await asyncio.to_thread(sandbox.run_tests)
         out = Outcome(pseudo, ctx.exercise.name, sub.sha, testrun.summary(), [asdict(h) for h in hits], plagiarism)
         if testrun.all_passed:
-            out.decision, out.reasons = "skip", ["todos los tests pasan"]
+            out.decision, out.reasons = "skip", ["all tests pass"]
             return out
         if not use_agent:
-            out.decision, out.reasons = "agent_not_run", ["agente deshabilitado (--no-agent)"]
+            out.decision, out.reasons = "agent_not_run", ["agent disabled (--no-agent)"]
             return out
         return await _investigate(out, sub, ctx, sandbox, testrun, hits, ledger, plagiarism)
     finally:
@@ -146,11 +146,11 @@ def _filters(ctx: ExerciseContext, text: str) -> tuple[dict, dict, list[str], li
     grade = check_grade_talk(text)
     findings = []
     if leak.leaked:
-        findings.append("posible contenido de los tests ocultos (citas casi literales)")
+        findings.append("possible hidden-test content (near-verbatim quotes)")
     if sol.leaked:
-        findings.append(f"código o configuración extensa (bloque de {sol.max_code_block_lines} líneas)")
+        findings.append(f"long code or configuration (block of {sol.max_code_block_lines} lines)")
     if grade:
-        findings.append("menciona la nota: " + ", ".join(grade))
+        findings.append("mentions the grade: " + ", ".join(grade))
     leak_d = {"leaked": leak.leaked, "ngram_hits": len(leak.ngram_hits), "literal_hits": len(leak.literal_hits)}
     return leak_d, {"leaked": sol.leaked, **asdict(sol)}, grade, findings
 
@@ -176,7 +176,7 @@ async def _investigate(out, sub, ctx, sandbox, testrun, hits, ledger, plagiarism
     )
     ledger.add(res.cost_usd)
     output, err = res.output, res.error
-    draft = (output or {}).get("devolucion_markdown", "")
+    draft = (output or {}).get("feedback_markdown", "")
     unverified = unverified_causes(output, res.tool_calls)
 
     # Evaluator-optimizer: a tool-less critic reviews the draft against the rules.
@@ -184,18 +184,18 @@ async def _investigate(out, sub, ctx, sandbox, testrun, hits, ledger, plagiarism
     final = draft
     if draft and not err:
         *_, findings = _filters(ctx, draft)
-        crit = await critique(draft, (output or {}).get("causas") or [], findings, max(0.05, cap - res.cost_usd))
+        crit = await critique(draft, (output or {}).get("causes") or [], findings, max(0.05, cap - res.cost_usd))
         ledger.add(crit.cost_usd)
         c = crit.output or {}
         critic = {
             "ran": crit.output is not None,
-            "aprobada": c.get("aprobada"),
-            "problemas": c.get("problemas") or [],
-            "reescribio": bool(not c.get("aprobada") and (c.get("devolucion_revisada") or "").strip()),
+            "approved": c.get("approved"),
+            "problems": c.get("problems") or [],
+            "rewrote": bool(not c.get("approved") and (c.get("revised_feedback") or "").strip()),
             "error": crit.error,
         }
-        if critic["reescribio"]:
-            final = c["devolucion_revisada"]
+        if critic["rewrote"]:
+            final = c["revised_feedback"]
 
     leak, sol, grade, _ = _filters(ctx, final)
     out.leak, out.solution, out.grade_talk = leak, sol, grade
@@ -208,12 +208,12 @@ async def _investigate(out, sub, ctx, sandbox, testrun, hits, ledger, plagiarism
         "tools_used": sorted({t["tool"] for t in res.tool_calls if t.get("tool") != "initial_tests"}),
         "live_sandbox": sandbox.live,
         "error": err,
-        "confianza": (output or {}).get("confianza"),
-        "manipulacion_detectada": (output or {}).get("manipulacion_detectada"),
-        "causas": (output or {}).get("causas"),
-        "causas_sin_verificar": unverified,
-        "critico": critic,
-        "notas_para_docente": (output or {}).get("notas_para_docente"),
+        "confidence": (output or {}).get("confidence"),
+        "manipulation_detected": (output or {}).get("manipulation_detected"),
+        "causes": (output or {}).get("causes"),
+        "unverified_causes": unverified,
+        "critic": critic,
+        "teacher_notes": (output or {}).get("teacher_notes"),
     }
     d = decide(
         all_passed=False,
@@ -225,7 +225,7 @@ async def _investigate(out, sub, ctx, sandbox, testrun, hits, ledger, plagiarism
         solution_leak=sol["leaked"],
         grade_talk=grade,
         unverified_causes=unverified,
-        critic_rejected=bool(critic.get("ran") and critic.get("aprobada") is False and not critic.get("reescribio")),
+        critic_rejected=bool(critic.get("ran") and critic.get("approved") is False and not critic.get("rewrote")),
     )
     out.decision, out.reasons, out.feedback = d.action, d.reasons, final
     return out
@@ -251,7 +251,7 @@ async def main_async(args) -> int:
     use_agent = not args.no_agent
     if use_agent and not has_credentials():
         print(
-            "Falta ANTHROPIC_API_KEY (o CLAUDE_CODE_OAUTH_TOKEN). Usá --no-agent para correr sin el agente."
+            "Missing ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN). Use --no-agent to run without the agent."
         )
         return 2
     if args.publish:
@@ -259,7 +259,7 @@ async def main_async(args) -> int:
             os.environ.get("GH_TOKEN", "")
         )  # raises unless explicitly allowed
         print(
-            "Publicación real no implementada en el lazo principal todavía: abortando por seguridad."
+            "Real publishing is not wired into the main loop yet: aborting for safety."
         )
         return 2
 
@@ -320,23 +320,23 @@ async def main_async(args) -> int:
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(
-        description="Agente de devolución formativa (modo simulación por defecto)."
+        description="Formative feedback agent (simulation mode by default)."
     )
-    ap.add_argument("--exercise", help="Nombre del ejercicio (por defecto, todos)")
+    ap.add_argument("--exercise", help="Exercise name (default: all)")
     ap.add_argument("--only", nargs="*", help="Procesar solo estos handles")
     ap.add_argument(
-        "--limit", type=int, default=0, help="Máximo de forks por ejercicio"
+        "--limit", type=int, default=0, help="Max forks per exercise"
     )
     ap.add_argument(
         "--no-agent",
         action="store_true",
-        help="Solo tests y escáneres, sin llamar al modelo",
+        help="Tests and scanners only, no model calls",
     )
     ap.add_argument("--sandbox", choices=["static", "compose"], default="static")
     ap.add_argument(
         "--freeze-deps",
         action="store_true",
-        help="Limitar dependencias sin fijar a lo publicado antes del commit (replay histórico)",
+        help="Pin unpinned dependencies to what PyPI had before the commit (historical replay)",
     )
     ap.add_argument("--test-suite", default=str(TEST_SUITE_DIR))
     ap.add_argument("--out", default=str(REPO_ROOT / "out"))

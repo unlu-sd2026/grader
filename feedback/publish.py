@@ -48,7 +48,7 @@ class GitHubCommentSink:
     def __init__(self, token: str):
         if not ALLOW_PUBLISH:
             raise PermissionError(
-                "Publicar está deshabilitado. Hace falta FEEDBACK_ALLOW_PUBLISH=1 y --publish."
+                "Publishing is disabled. It needs FEEDBACK_ALLOW_PUBLISH=1 and --publish."
             )
         self.headers = {
             "Authorization": f"Bearer {token}",

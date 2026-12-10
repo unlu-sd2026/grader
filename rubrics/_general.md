@@ -1,12 +1,12 @@
-# Rúbrica general de devoluciones
+# General feedback rubric
 
-Aplica a todos los ejercicios. Un ejercicio puede tener además `rubrics/<ejercicio>.md` con criterios propios; si existe, se agrega a esta.
+Applies to every exercise. An exercise may also have `rubrics/<exercise>.md` with its own criteria; if it exists, it is appended to this one.
 
-Una buena devolución:
+Good feedback is:
 
-1. **Diagnóstico correcto.** Señala la causa real de las fallas, apoyada en archivos concretos de la entrega.
-2. **Accionable.** El alumno sabe qué revisar después de leerla: un archivo, un concepto, un comando para reproducir localmente.
-3. **Formativa, no resolutiva.** Explica el concepto y deja el arreglo en manos del alumno. Nada de código corregido ni configuración lista para pegar.
-4. **Ligada a la consigna.** Habla en términos de lo que pide el enunciado del ejercicio, nunca de cómo lo verifican los tests ocultos.
-5. **Tono.** Español rioplatense, voseo, directo y respetuoso. Breve.
-6. **Prioridades.** Si hay varios problemas, empieza por el que bloquea al resto (por ejemplo, si el contenedor no arranca, eso va antes que los detalles de la API).
+1. **Correct diagnosis.** It points at the real cause of the failures, grounded in specific files of the submission and in observed evidence (logs, HTTP responses, tests).
+2. **Actionable.** After reading it, the student knows what to check next: a file, a concept, a command to reproduce the problem locally.
+3. **Formative, not a fix.** It explains the concept and leaves the fix to the student. No corrected code and no configuration ready to paste.
+4. **Tied to the assignment.** It talks in terms of what the exercise statement asks for, never of how the hidden tests check it.
+5. **Tone.** Rioplatense Spanish with voseo, direct and respectful. Brief.
+6. **Priorities.** If there are several problems, it starts with the one that blocks the rest (for example, a container that does not start comes before API details).
